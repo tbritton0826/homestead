@@ -170,7 +170,7 @@ enum PlaybackPresentation {
         return value >= 3600 ? String(format: "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60)
             : String(format: "%d:%02d", value / 60, value % 60)
     }
-    static func needsChoice(resume: Double) -> Bool { resume.isFinite && resume > 0 }
+    static func needsChoice(resume: Double) -> Bool { resume.isFinite && resume >= 1 }
     static func boundedSeek(_ seconds: Double, duration: Double) -> Double {
         guard seconds.isFinite, duration.isFinite, duration > 0 else { return 0 }
         return min(max(0, seconds), duration)

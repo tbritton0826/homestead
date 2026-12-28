@@ -35,8 +35,8 @@ private struct ConnectionProbeUnavailable: Error {}
 final class HomesteadClient {
     let baseURL: URL
     private var session: URLSession
-    private let indexSession: URLSession
-    private let imageSession: URLSession
+    private var indexSession: URLSession
+    private var imageSession: URLSession
     private var controlSession: URLSession
     private(set) var lastSuccessfulResponse = Date.distantPast
     private(set) var connectionCheckSummary = "Not checked yet"
@@ -49,6 +49,8 @@ final class HomesteadClient {
     var onServerResponse: (() -> Void)?
     var requestSnapshot: [IndexValue] = []
     private(set) var isClosed = false
+    private var indexValidator: String?
+    private(set) var indexTransfer = "Not checked yet"
     private var cachedIndex: IndexValue?
     private var indexLoadedAt = Date.distantPast
     private var indexLoad: Task<IndexValue, Error>?
@@ -129,6 +131,7 @@ final class HomesteadClient {
 
     private func invalidateIndex() {
         indexGeneration = UUID(); indexLoad?.cancel(); indexLoad = nil
+        indexValidator = nil; indexTransfer = "Not checked yet"
         cachedIndex = nil; indexLoadedAt = .distantPast
     }
 
@@ -338,13 +341,27 @@ final class HomesteadClient {
             var request = URLRequest(url: baseURL.appendingPathComponent("data/media-index.json"))
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.timeoutInterval = 120
+            request.setValue("1", forHTTPHeaderField: "X-Homestead-Index")
+            let validator = cachedIndex == nil ? nil : indexValidator
+            request.setValue(validator, forHTTPHeaderField: "If-None-Match")
             let (data, response) = try await Self.readDownload(session: indexSession, request: request, limit: 256 * 1024 * 1024)
             guard token == indexGeneration, !isClosed else { throw CancellationError() }
+            let http = response as? HTTPURLResponse
+            let tag = http?.value(forHTTPHeaderField: "ETag")
+            if http?.statusCode == 304, let validator, tag == validator, let cachedIndex {
+                recordServerResponse()
+                indexTransfer = "Unchanged · no index download"
+                return cachedIndex
+            }
             try validate(response, data: data)
             recordServerResponse()
-            return try await Task.detached(priority: .userInitiated) {
+            let decoded = try await Task.detached(priority: .userInitiated) {
                 try JSONDecoder().decode(IndexValue.self, from: data)
             }.value
+            guard token == indexGeneration, !isClosed else { throw CancellationError() }
+            indexValidator = tag?.hasPrefix("W/\"hs1-") == true ? tag : nil
+            indexTransfer = "Updated · " + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+            return decoded
         }
         indexLoad = load
         defer { if token == indexGeneration { indexLoad = nil } }
@@ -440,6 +457,11 @@ final class HomesteadClient {
         // Drain existing transfers; never cancel/replay an upload or purchase.
         renewControlTransport()
         renewReadTransport()
+        let oldIndex = indexSession, oldImages = imageSession
+        indexSession = URLSession(configuration: oldIndex.configuration, delegate: NoRedirects(), delegateQueue: nil)
+        imageSession = URLSession(configuration: oldImages.configuration, delegate: NoRedirects(), delegateQueue: nil)
+        oldIndex.finishTasksAndInvalidate()
+        oldImages.finishTasksAndInvalidate()
     }
 
     func connectionSession() async throws -> SessionResponse {
@@ -476,12 +498,12 @@ final class HomesteadClient {
         requestSnapshot = []
     }
 
-    func uploadProfileMedia(file: URL, name: String, mime: String, target: ProfileUploadTarget, type: String, destinationFolder: String = "") async throws {
+    func uploadProfileMedia(file: URL, name: String, mime: String, target: ProfileUploadTarget, type: String, destinationFolder: String = "", useDestinations: Bool = false) async throws {
         guard !isClosed else { throw CompanionError.unauthorized }
         let stamp = authGeneration
         let boundary = "Homestead-" + UUID().uuidString
         let payload = try await Task.detached {
-            try ProfileMultipart.build(file: file, name: name, mime: mime, target: target, type: type, boundary: boundary, destinationFolder: destinationFolder)
+            try ProfileMultipart.build(file: file, name: name, mime: mime, target: target, type: type, boundary: boundary, destinationFolder: destinationFolder, useDestinations: useDestinations)
         }.value
         defer { try? FileManager.default.removeItem(at: payload) }
         try Task.checkCancellation()
@@ -492,7 +514,7 @@ final class HomesteadClient {
         configuration.timeoutIntervalForResource = 1800
         let uploader = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { uploader.invalidateAndCancel() }
-        let endpoint = destinationFolder.isEmpty ? "api/adult/import-upload" : "api/adult/profile-media-upload"
+        let endpoint = !useDestinations && destinationFolder.isEmpty ? "api/adult/import-upload" : "api/adult/profile-media-upload"
         var request = URLRequest(url: baseURL.appendingPathComponent(endpoint))
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -503,6 +525,9 @@ final class HomesteadClient {
         let result = try JSONDecoder().decode(IndexValue.self, from: data)
         guard result["ok"]?.flag == true, result["imported"]?.list.count == 1 else {
             throw CompanionError.message(result["error"]?.text ?? "The file could not be uploaded.")
+        }
+        if useDestinations, result["importedAs"]?.text != type {
+            throw CompanionError.message("Destination was not confirmed. Check the profile before retrying.")
         }
         if !destinationFolder.isEmpty, result["destinationFolder"]?.text != destinationFolder {
             throw CompanionError.message("The server did not confirm the selected folder. Check the profile before retrying.")

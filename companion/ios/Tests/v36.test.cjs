@@ -53,8 +53,10 @@ test('Media loading never covers independent tabs, usable data, or a connection 
   const tabs = source('CompanionTabs.swift');
   assert.match(tabs, /MediaLoadingPresentation\.showsOverlay\(tab: tab, busy: model\.mediaBusy, loaded: model\.mediaLoaded,/);
   assert.match(tabs, /connectionFailed: model\.connectionError != nil/);
-  assert.match(tabs, /model\.checkingSession \? "Checking your Homestead connection…" : message/);
-  assert.match(tabs, /\.disabled\(model\.checkingSession\)/);
+  const banner = tabs.split('private var libraryTabs:')[0];
+  assert.match(banner, /VStack\(spacing: 0\)[\s\S]+if let message = model\.connectionError[\s\S]+libraryTabs/);
+  assert.match(banner, /if model\.checkingSession \{[\s\S]+ProgressView[\s\S]+else \{[\s\S]+Button\("Retry"\)/);
+  assert.doesNotMatch(tabs.split('private struct HomeDashboard')[0], /\.safeAreaInset\(edge: \.top/);
   assert.match(source('ConnectionModels.swift'), /\(tab == 0 \|\| tab == 1\) && busy && !loaded && !connectionFailed/);
 });
 test('Profile edits recheck access and send changed metadata only through the existing explicit save API', () => {

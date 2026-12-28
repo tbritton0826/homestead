@@ -124,7 +124,7 @@ struct ProfileMediaFile: Identifiable, Hashable, Sendable {
 }
 
 enum ProfileMediaTab: String, CaseIterable, Identifiable {
-    case photos = "Photos", nudes = "Nudes", videos = "Videos", sex = "Sex", keepsakes = "Keepsakes", ai = "AI", artwork = "Artwork", other = "Other"
+    case photos = "Photos", nudes = "Nudes", videos = "Videos", scenes = "Scenes", sex = "Sex", keepsakes = "Keepsakes", ai = "AI", artwork = "Artwork", references = "References", places = "Places", documents = "Documents", archive = "Private Archive", other = "Other"
     var id: String { rawValue }
 }
 
@@ -135,10 +135,15 @@ extension ProfileMediaFile {
         let clean = raw.replacingOccurrences(of: "\\", with: "/").lowercased()
         let basename = ((clean as NSString).lastPathComponent as NSString).deletingPathExtension
         if clean.contains("/artwork/") || ["poster", "banner", "headshot", "breasts", "ass", "pussy"].contains(basename) { return .artwork }
+        if clean.contains("/references/") { return .references }
+        if clean.contains("/places/") { return .places }
+        if clean.contains("/documents/") { return .documents }
+        if clean.contains("/pedofile/") { return .archive }
         if clean.contains("/sex/") { return .sex }
         if clean.contains("/nude/") || clean.contains("/nudes/") { return .nudes }
         if clean.contains("/keepsakes/") { return .keepsakes }
         if clean.contains("/ai/") { return .ai }
+        if video && clean.contains("/scenes/") { return .scenes }
         if video { return .videos }
         if clean.contains("/photos/") { return .photos }
         return .other
@@ -283,6 +288,18 @@ enum ProfilePresentation {
         let folder = explicitFolder ?? row["sourcePath"]?.text ?? metadata?["folderPath"]?.text
         guard let folder else { return nil }
         return folder + "/" + value
+    }
+}
+
+enum PhotoPaging {
+    static func step(x: CGFloat, y: CGFloat) -> Int? {
+        guard abs(x) >= 36, abs(x) > abs(y) * 1.25 else { return nil }
+        return x < 0 ? 1 : -1
+    }
+    static func destination(current: Int, count: Int, step: Int) -> Int? {
+        guard current >= 0, current < count, step == 1 || step == -1 else { return nil }
+        let next = current + step
+        return next >= 0 && next < count ? next : nil
     }
 }
 

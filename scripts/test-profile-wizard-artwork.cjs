@@ -60,7 +60,7 @@ test('legacy wizard import history repairs live and scanner choices; later expli
   document.metadata.imports = [{ type: 'poster', relativeDestination: 'poster.png', savedAt: '2026-10-20T10:00:00Z' }];
   fs.writeFileSync(path.join(f.directory, 'metadata.json'), JSON.stringify(document));
   Object.assign(f.context, { resolveProfilePosterCandidate: () => 'provider default', discoverProfilePoster: () => 'old fallback' });
-  vm.runInContext(source('chooseProfilePoster'), f.context);
+  vm.runInContext(source('chooseProfilePoster', fs.readFileSync(path.join(root, 'live-index.cjs'), 'utf8')), f.context);
   const live = f.context.chooseProfilePoster(f.directory, document.poster);
   assert.equal(new URL(live, 'http://fixture').searchParams.get('path'), path.join(f.directory, 'poster.png'));
   const scanContext = { fs, path, exists: fs.existsSync, require: createRequire(path.join(root, 'scripts/scanners/scan-media.cjs')),

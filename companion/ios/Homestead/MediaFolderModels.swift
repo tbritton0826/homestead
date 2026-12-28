@@ -20,7 +20,7 @@ enum MediaFolderCatalog {
         }
         if profileCategory, let first = paths.first {
             let parts = first.split(separator: "/").map(String.init)
-            let categories = ["photos", "videos", "nude", "nudes", "sex", "keepsakes", "ai", "artwork", "scenes"]
+            let categories = ["photos", "videos", "nude", "nudes", "sex", "keepsakes", "ai", "artwork", "scenes", "places", "documents", "references", "pedofile"]
             if let position = parts.dropLast().lastIndex(where: { categories.contains($0.lowercased()) }) {
                 let base = parts.prefix(position + 1).joined(separator: "/")
                 if paths.allSatisfy({ $0.hasPrefix(base + "/") }) { return base }

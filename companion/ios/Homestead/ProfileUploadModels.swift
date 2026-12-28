@@ -6,8 +6,26 @@ struct ProfileUploadTarget: Equatable, Sendable {
     let library: String
 }
 
+struct ProfileDestination: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let video: Bool
+    static let legacy = ["photo", "nude", "artwork", "reference", "video"].map {
+        ProfileDestination(id: $0, title: ProfileFolderPath.title(for: $0), video: $0 == "video")
+    }
+}
+struct ProfileDestinationResponse: Decodable {
+    let ok: Bool
+    let version: Int
+    let choices: [ProfileDestination]
+}
+struct ProfilePlatform: Decodable {
+    struct Features: Decodable { let profileDestinationVersion: Int? }
+    let platform: Features
+}
+
 enum ProfileMultipart {
-    static func build(file: URL, name: String, mime: String, target: ProfileUploadTarget, type: String, boundary: String, destinationFolder: String = "") throws -> URL {
+    static func build(file: URL, name: String, mime: String, target: ProfileUploadTarget, type: String, boundary: String, destinationFolder: String = "", useDestinations: Bool = false) throws -> URL {
         try ProfileFolderPath.validate(destinationFolder)
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".multipart")
         FileManager.default.createFile(atPath: destination.path, contents: nil)
@@ -16,7 +34,9 @@ enum ProfileMultipart {
             defer { try? output.close() }
             func write(_ text: String) throws { try output.write(contentsOf: Data(text.utf8)) }
             var fields = [("targetLibrary", target.library), ("profileId", target.id), ("profileName", target.name), ("importType", type), ("sourceName", "device-upload")]
-            if !destinationFolder.isEmpty { fields += [("destinationFolder", destinationFolder), ("profileFolderVersion", "1")] }
+            if useDestinations {
+                fields += [("destinationFolder", destinationFolder), ("profileFolderVersion", "2")]
+            } else if !destinationFolder.isEmpty { fields += [("destinationFolder", destinationFolder), ("profileFolderVersion", "1")] }
             for (key, value) in fields {
                 try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n")
             }
@@ -48,7 +68,16 @@ enum ProfileFolderPath {
         return path
     }
     static func title(for type: String) -> String {
-        switch type { case "nude": return "Nudes"; case "artwork": return "Artwork"; case "reference": return "References"; default: return "Photos" }
+        switch type {
+        case "keepsakes", "keepsakeVideo": return "Keepsakes"
+        case "places": return "Places"
+        case "documents": return "Documents"
+        case "private": return "Private Archive"
+        case "sexPhoto", "sexVideo": return "Sex"
+        case "ai", "aiVideo": return "AI"
+        case "scene": return "Scenes"
+        case "video": return "Videos"
+        case "nude": return "Nudes"; case "artwork": return "Artwork"; case "reference": return "References"; default: return "Photos" }
     }
 }
 

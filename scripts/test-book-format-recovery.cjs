@@ -14,7 +14,7 @@ const appSource = fs.readFileSync(path.join(root, 'src/App.jsx'), 'utf8');
 function scannerFixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'homestead-book-formats-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const scannerSource = serverSource.slice(serverSource.indexOf('const BOOK_EBOOK_EXTENSIONS ='), serverSource.indexOf('function reconcileNestedBooksMediaIndex()'));
+  const scannerSource = fs.readFileSync(path.join(__dirname, '..', 'live-index.cjs'), 'utf8').match(/const BOOK_EBOOK_EXTENSIONS =[\s\S]*?(?=function buildLiveMediaIndex\()/)[0];
   const scan = vm.runInNewContext(scannerSource + '\nscanNestedBooksLibrary', {
     require: name => { assert.equal(name, "./src/server/book-library-scan.cjs"); return require("../src/server/book-library-scan.cjs"); },
     fs: { ...fs, statSync: target => {

@@ -8,7 +8,13 @@ test('Photo pager explicitly sizes and clips every page and pager to the changin
   const viewer = source('NativeMediaViewer.swift');
   assert.match(viewer, /GeometryReader \{ viewport in/);
   assert.equal((viewer.match(/frame\(width: viewport.size.width, height: viewport.size.height\)/g) || []).length, 2);
-  assert.match(viewer, /\.clipped\(\)\.tag\(file.id\)/);
+  assert.doesNotMatch(viewer, /TabView\(selection: \$selected\)/);
+  assert.match(viewer, /\.clipped\(\)\s*\.opacity\(current \? 1 : 0\)\s*\.allowsHitTesting\(current\)/);
+  assert.match(viewer, /gesture\.state == \.ended[\s\S]*scroll\.zoomScale <= 1\.01/);
+  assert.match(viewer, /movePhoto\(step, in: photos\)/);
+  assert.match(viewer, /movePhoto\(-1, in: photos\)/);
+  assert.match(viewer, /movePhoto\(1, in: photos\)/);
+  assert.match(viewer, /page\.maximumNumberOfTouches = 1/);
   assert.doesNotMatch(viewer, /\.ignoresSafeArea\(\)\s*\.overlay/);
   assert.match(viewer, /bounces = false; scroll.bouncesZoom = false/);
   assert.match(viewer, /alwaysBounceHorizontal = false/);

@@ -1,4 +1,12 @@
-# Current delivery — v3.21 (22)
+# Current delivery — v3.23 (24)
+
+Open Homestead.xcodeproj and select the Homestead scheme and signing team. Use server 0.6.8.66 for profile-specific destinations. Earlier servers offer the original upload options. See [V3.23-QA.md](V3.23-QA.md).
+
+## Previous delivery — v3.22 (23)
+
+Open Homestead.xcodeproj in Xcode. Choose the Homestead scheme, your signing team and your iPhone or iPad. Build and run. Keep the existing server address and login. See [V3.22-QA.md](V3.22-QA.md) for a combined test pass.
+
+## Previous delivery — v3.21 (22)
 
 Improves connection recovery and adds complete TV episode cards with Sonarr
 interactive search. The companion needs the matching server update for the new

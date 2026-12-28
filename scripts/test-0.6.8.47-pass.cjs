@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.65");
+assert.equal(pkg.version, "0.6.8.66");
 assert.match(app, /stats: \[\{ label: "Items", value: records\.length \}\]/);
 assert.match(app, /\{formatGlobalHeaderStat\(stat\)\}<\/span>/);
 

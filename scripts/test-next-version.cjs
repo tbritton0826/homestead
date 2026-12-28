@@ -100,7 +100,7 @@ async function request(method, url, { body = {}, headers = {} } = {}) {
   assert(serverSource.includes('app.patch("/api/tv/upgrade-requests/:requestId"'));
   assert(serverSource.includes("function compactMetadataMatches"));
   assert(serverSource.includes("compactMetadataMatchRecord"));
-  assert(serverSource.includes("...existing,\n          ...metadata,"));
+  assert(fs.readFileSync(path.join(__dirname, "../live-index.cjs"), "utf8").match(/\.\.\.existing,\s+\.\.\.metadata,/));
   assert(serverSource.includes("ADULT_PERSON_FULL_FETCH_TIMEOUT_MS"));
   assert(serverSource.includes("runWithTimeout(() => searchAdultMetadata"));
   assert(serverSource.includes("metadataSearchTimedOut"));
@@ -140,7 +140,7 @@ async function request(method, url, { body = {}, headers = {} } = {}) {
   const sessionCookie = String(login.headers["Set-Cookie"] || "").split(";")[0];
   const friendPreferences = await request("GET", "/api/account/preferences", { headers: { cookie: sessionCookie } });
   assert.deepEqual(friendPreferences.body.preferences.displayPreferences, {}, "a second account must not inherit owner preferences");
-  const filtered = accessApi.filterMediaIndex({ headers: { cookie: sessionCookie } }, {
+  const fixtureIndex = {
     movies: [{ id: "movie-1" }],
     tv: [{ id: "show-1" }],
     books: [{ id: "book-1" }],
@@ -154,7 +154,11 @@ async function request(method, url, { body = {}, headers = {} } = {}) {
       personal: { "personal-jane": { id: "personal-jane", name: "Jane", privateNotes: "owner only", height: "5 ft 4 in", metadata: { timeline: [{ title: "Private event" }], pantySize: "M", profileNotes: [{ title: "Private" }] } }, other: { id: "other" } },
       performers: { performer: { id: "performer" } },
     },
-  });
+  };
+  const viewer = {headers:{cookie:sessionCookie}};
+  const filtered = accessApi.filterMediaIndex(viewer,fixtureIndex);
+  const policy = accessApi.indexPolicy(viewer,Object.keys(fixtureIndex.libraries));
+  assert.deepStrictEqual(require("../src/server/next-version.cjs").filterIndexWithPolicy(fixtureIndex, {}, policy),filtered);
   assert.equal(filtered.movies.length, 1);
   assert.deepEqual(filtered.tv, []);
   assert.deepEqual(filtered.books, []);
