@@ -58,6 +58,9 @@ test('saved collection count agrees with the actual list, excluding stale overri
   const names = ['normalizeSharedCollectionText', 'normalizeSharedSmartMatchText', 'normalizeTimelineMatchText', 'getSharedItemCollections', 'getSharedCollectionYear', 'makeSharedCollectionItem', 'sharedSmartTermMatchesTitle', 'sharedSmartExactTitleMatch', 'sharedSmartPhraseTitleMatch', 'sharedSmartSeedMatchesItem', 'sharedSmartTermMatchesItem', 'sortSharedMediaItems', 'buildSharedMediaCollections', 'stripSharedTitleYearSuffix', 'getSharedCollectionDateSortValue', 'getSharedCollectionDateValue', 'countSavedSharedCollections'];
   const context = { SHARED_SMART_COLLECTION_SEEDS: require('../src/data/shared-collection-presets.json') };
   const api = vm.runInNewContext(names.map(name => source(name)).join('\n') + ';({buildSharedMediaCollections,countSavedSharedCollections})', context);
+  const spaceSaga = [{ id: 'one', title: 'Star Wars' }, { id: 'two', title: 'Star Wars: The Last Jedi' }];
+  const groups = api.buildSharedMediaCollections(spaceSaga, [], [], [], [], [], { includeSuggestions: true });
+  assert.equal(groups.filter(g => g.isSuggestion && g.id === 'star-wars' && g.count === 2).length, 1);
   const movies = [{ id: 'iron-man', title: 'Iron Man', year: '2008' }];
   for (const customs of [[], [{ id: 'saved', name: 'My collection', generatedCollectionId: 'mcu', items: [] }]]) {
     for (const orders of [[], [{ collectionId: 'mcu', items: [] }, { collectionId: 'stale', items: [] }]]) {
@@ -161,4 +164,24 @@ test('suggestion dismissal persists across restart and remains scoped to its acc
   assert.equal((await fetch(url + '/api/account/preferences')).status, 401);
   const accounts = JSON.parse(fs.readFileSync(path.join(dir, 'next-version/accounts.json')));
   assert.deepEqual(accounts.users.find(user => user.username === 'owner').preferences.dismissedCollectionSuggestions.sort(), ['mcu', 'ncis-universe']);
+});
+
+test('movie cards separate release dates and preserve numeric titles', async () => {
+  const { movieCaption } = await import('../src/utils/movie-caption.js');
+  for (const title of ['1917', '2 Fast 2 Furious', '50/50', 'Minions']) {
+    assert.deepEqual(movieCaption({ title: title + ' (2015)', year: 2015 }), { title, year: '2015' });
+    assert.deepEqual(movieCaption({ title, year: '' }), { title, year: '' });
+  }
+  assert.deepEqual(movieCaption({ title: 'Next (2007)' }), { title: 'Next', year: '2007' });
+});
+
+test('adding suggestions preserves saved playback order and skips duplicate titles', async () => {
+  const { appendSuggestedRows } = await import('../src/utils/collection-draft.js');
+  const series = { library: 'tv', sourceId: '1', title: 'Series' };
+  const movie = { library: 'movies', sourceId: '1', title: 'Film' };
+  const rows = [3, 1].map(season => ({ ...series, unit: 'season', season }));
+  const result = appendSuggestedRows(rows, [series, movie, movie], [series, movie]);
+  assert.deepEqual(result.slice(0, 2), rows);
+  assert.equal(result.length, 3);
+  assert.equal(result[2].title, 'Film');
 });

@@ -2,7 +2,8 @@ import { collectionDraftId } from "./utils/collection-draft.js";
 import { getBookReadingProgress } from "./utils/book-progress.js";
 import LibraryPoster from "./components/LibraryPoster.jsx";
 import CollectionWizard from "./components/CollectionWizard.jsx";
-import SmartCollectionSuggestions from "./components/SmartCollectionSuggestions.jsx";
+import { movieCaption } from "./utils/movie-caption.js";
+import SmartCollectionSuggestions, { useCollectionSuggestions, useSuggestionIndex } from "./components/SmartCollectionSuggestions.jsx";
 import LibraryDiagnostics from "./components/LibraryDiagnostics.jsx";
 import LibrarySettingsMenu from "./components/LibrarySettingsMenu.jsx";
 import ServerAccountPanel from "./components/ServerAccountPanel.jsx";
@@ -13737,6 +13738,11 @@ function useCustomMediaCollections(active = true) {
   return { customCollections, customCollectionsLoading, customCollectionsError, refreshCustomCollections, saveCustomCollection, deleteCustomCollection };
 }
 
+function MovieCaption({ movie }) {
+  const { title, year } = movieCaption(movie);
+  return <><h3>{title}</h3>{year && <small className="movie-release-year">{year}</small>}</>;
+}
+
 function CustomCollectionEditor({ collection = null, movies = [], shows = [], books = [], enabledLibraries = {}, onSave, onCancel, onDelete }) {
   const catalog = useMemo(() => [
     ...(enabledLibraries.movies === false ? [] : movies).map(item => makeSharedCollectionItem(item, "movies")),
@@ -14309,12 +14315,12 @@ function SharedCollectionCard({ collection, onClick }) {
         <h3>{collection.name}</h3>
         <p>{collection.description || `${collection.count} linked title${collection.count === 1 ? "" : "s"}`}</p>
         <div className="shared-collection-meta">
+          {collection.source === "smart" && <span className="collection-kind">{collection.hasManualOrder ? "Smart · Manual Order" : "Smart"}</span>}
+          {collection.source === "custom" && <span className="collection-kind">Custom · Manual</span>}
           {collection.movieCount > 0 && <span>{collection.movieCount} Movie{collection.movieCount === 1 ? "" : "s"}</span>}
           {collection.tvCount > 0 && <span>{collection.tvCount} TV Show{collection.tvCount === 1 ? "" : "s"}</span>}
           {collection.bookCount > 0 && <span>{collection.bookCount} Book{collection.bookCount === 1 ? "" : "s"}</span>}
           {collection.youtubeCount > 0 && <span>{collection.youtubeCount} YouTube Video{collection.youtubeCount === 1 ? "" : "s"}</span>}
-          {collection.source === "smart" && <span>{collection.hasManualOrder ? "Smart · Manual Order" : "Smart"}</span>}
-          {collection.source === "custom" && <span>Custom · Manual</span>}
         </div>
       </div>
     </button>
@@ -15899,6 +15905,7 @@ const movies = useMemo(() => Object.values(mediaIndex?.libraries?.movies || {}).
       )?.path ||
       "",
 
+    posterYear: String(item.name || item.title || "").match(/[(\[]((?:19|20)\d{2})[)\]]\s*$/)?.[1],
     year:
       savedMatch?.year ||
       item.metadata?.year ||
@@ -16004,14 +16011,16 @@ const shouldBuildSharedCollections = movieView === "collections" || Boolean(sele
 const { customCollections, customCollectionsLoading, customCollectionsError, saveCustomCollection, deleteCustomCollection } = useCustomMediaCollections(true);
 const { collectionOrderOverrides, collectionOrderOverridesLoading, collectionOrderOverridesError, saveCollectionOrderOverride, deleteCollectionOrderOverride } = useCollectionOrderOverrides(true);
 const { collectionAppearanceOverrides, collectionAppearanceOverridesLoading, collectionAppearanceOverridesError, saveCollectionAppearanceOverride } = useCollectionAppearanceOverrides(true);
+const buildGroups = useSuggestionIndex(shouldBuildSharedCollections);
 const collectionGroups = useMemo(
-  () => shouldBuildSharedCollections ? buildSharedMediaCollections(movies, showsForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections, { includeSuggestions: true }) : [],
-  [shouldBuildSharedCollections, movies, showsForCollections, booksForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides]
+  () => buildGroups ? buildSharedMediaCollections(movies, showsForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections, { includeSuggestions: true }) : [],
+  [buildGroups, movies, showsForCollections, booksForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides]
 );
 const sharedCollections = useMemo(() => collectionGroups.filter(group => !group.isSuggestion), [collectionGroups]);
 const collectionCountLoading = customCollectionsLoading || collectionOrderOverridesLoading || collectionAppearanceOverridesLoading;
 const collectionCountError = customCollectionsError || collectionOrderOverridesError || collectionAppearanceOverridesError;
 const collectionCount = useMemo(() => countSavedSharedCollections(movies, showsForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections), [movies, showsForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections]);
+const suggestions = useCollectionSuggestions(collectionGroups, sharedCollections, !buildGroups || collectionCountLoading, collectionCountError);
 const collectionCountLabel = collectionCountError ? "Unavailable" : collectionCountLoading ? "…" : collectionCount;
 const selectedSharedCollection = useMemo(() => {
   const wantedId = String(selectedSharedCollectionId || "");
@@ -16108,7 +16117,7 @@ useEffect(() => {
     backAction: selectedSharedCollection ? "back-collections" : "",
     backLabel: selectedSharedCollection ? "Back to Collections" : "",
     appearanceAction: selectedSharedCollection ? "collection-appearance" : "",
-    stats: selectedSharedCollection ? [`${selectedSharedCollection.count || selectedSharedCollection.items?.length || 0} Titles`] : isCollections ? [`${collectionCountLabel} Collections`] : [],
+    stats: selectedSharedCollection ? [`${selectedSharedCollection.count || selectedSharedCollection.items?.length || 0} Titles`] : isCollections ? [String(collectionCountLabel) + " Collections", suggestions.label + " Suggestions"] : [],
     headerActions: selectedSharedCollection ? [
       { id: "collection-display", label: "Sort / Filter", icon: "⇅" },
       ...(selectedSharedCollection.knowledgeSources?.[0]?.url ? [{ id: "collection-knowledge", label: selectedSharedCollection.knowledgeSources[0].label || "Website", icon: "↗" }] : []),
@@ -16125,7 +16134,7 @@ useEffect(() => {
       backgroundPosition: selectedSharedCollection.backgroundPosition || "center",
     } : null,
   } }));
-}, [movieView, movieSort, movieGenreFilters, movieYearFilters, selectedMovie?.id, selectedSharedCollection?.id, selectedSharedCollection?.name, selectedSharedCollection?.description, selectedSharedCollection?.poster, selectedSharedCollection?.banner, selectedSharedCollection?.background, selectedSharedCollection?.backgroundOpacity, selectedSharedCollection?.backgroundBlur, selectedSharedCollection?.backgroundBrightness, selectedSharedCollection?.backgroundPosition, JSON.stringify(selectedSharedCollection?.knowledgeSources || []), collectionCount, collectionCountLabel, customCollectionsLoading, selectedSharedCollection?.count, selectedSharedCollection?.movieCount, selectedSharedCollection?.tvCount, selectedSharedCollection?.bookCount]);
+}, [movieView, movieSort, movieGenreFilters, movieYearFilters, selectedMovie?.id, selectedSharedCollection?.id, selectedSharedCollection?.name, selectedSharedCollection?.description, selectedSharedCollection?.poster, selectedSharedCollection?.banner, selectedSharedCollection?.background, selectedSharedCollection?.backgroundOpacity, selectedSharedCollection?.backgroundBlur, selectedSharedCollection?.backgroundBrightness, selectedSharedCollection?.backgroundPosition, JSON.stringify(selectedSharedCollection?.knowledgeSources || []), collectionCount, collectionCountLabel, suggestions.label, customCollectionsLoading, selectedSharedCollection?.count, selectedSharedCollection?.movieCount, selectedSharedCollection?.tvCount, selectedSharedCollection?.bookCount]);
 
 useEffect(() => {
   const handlePageAction = (event) => {
@@ -16190,7 +16199,7 @@ useEffect(() => {
   if (selectedSharedCollection) {
     return (
       <>
-      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
+      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setMovieView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
       <div className="tv-page">
         <MediaSectionTabs
           activeLibrary="movies"
@@ -16244,7 +16253,7 @@ useEffect(() => {
 
   return (
     <div className="tv-page">
-      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
+      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setMovieView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
       <MediaSectionTabs
   activeLibrary="movies"
   setActiveLibrary={(nextTab) => {
@@ -16266,6 +16275,7 @@ useEffect(() => {
       <nav className="library-view-tabs" aria-label="Movie views">
         <button type="button" aria-current={movieView === "all" ? "page" : undefined} onClick={() => setMovieView("all")}>All Movies <span>{movies.length}</span></button>
         <button type="button" aria-current={movieView === "collections" ? "page" : undefined} onClick={() => setMovieView("collections")}>Collections <span>{collectionCountLabel}</span></button>
+        <SmartCollectionSuggestions model={suggestions} destinations={customCollections} onEdit={setCustomCollectionEditor} />
       </nav>
       <div className="movie-library-browser">
         {movieView === "all" && (movieGenreFilters.length > 0 || movieYearFilters.length > 0) && <div className="movie-filter-strip movie-active-filter-strip" aria-label="Active movie filters">
@@ -16295,7 +16305,6 @@ useEffect(() => {
           {collectionOrderOverridesError && <p className="small-muted">{collectionOrderOverridesError}</p>}
           {collectionOrderEditor && <CollectionOrderEditor collection={collectionOrderEditor} onCancel={() => setCollectionOrderEditor(null)} onSave={async (draft) => { await saveCollectionOrderOverride(draft); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} onReset={async (collection) => { await deleteCollectionOrderOverride(collection.id); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} />}
           {!customCollectionsLoading && !customCollectionsError && !sharedCollections.length && <div className="collections-empty-state panel"><h3>No collections yet.</h3><p>Click + to add custom collections.</p><button type="button" className="primary-button" onClick={() => setCustomCollectionEditor({ source: "custom", items: [] })}>＋ Create Collection</button></div>}
-          <SmartCollectionSuggestions groups={collectionGroups.filter(group => group.isSuggestion)} saved={sharedCollections} onCreate={group => setCustomCollectionEditor({ ...group, id: undefined, source: "custom", generatedCollectionId: group.id })} />
           <div className="shared-collection-grid">
             {sharedCollections.map((collection) => (
               <SharedCollectionCard key={collection.id} collection={collection} onClick={() => { setCollectionSort(collection.source === "custom" || collection.hasManualOrder ? "manual" : "release-asc"); setSelectedSharedCollectionId(String(collection.id)); }} />
@@ -16316,7 +16325,7 @@ useEffect(() => {
     <LibraryPoster src={movie.poster} />
 
     <div className="tv-card-overlay">
-      <h3>{movie.title}</h3>
+      <MovieCaption movie={movie} />
       {!movie.files.some(file => file.type === "video") && <small className="media-availability-label">{movie.files.some(file => /\.(?:iso|img)$/i.test(file.name || file.path || "")) ? "Disc image · playback unsupported" : movie.files.length ? "No supported video" : "No media found"}</small>}
     </div>
   </button>
@@ -16497,14 +16506,16 @@ const shouldBuildTvSharedCollections = tvView === "collections" || Boolean(selec
 const { customCollections, customCollectionsLoading, customCollectionsError, saveCustomCollection, deleteCustomCollection } = useCustomMediaCollections(true);
 const { collectionOrderOverrides, collectionOrderOverridesLoading, collectionOrderOverridesError, saveCollectionOrderOverride, deleteCollectionOrderOverride } = useCollectionOrderOverrides(true);
 const { collectionAppearanceOverrides, collectionAppearanceOverridesLoading, collectionAppearanceOverridesError, saveCollectionAppearanceOverride } = useCollectionAppearanceOverrides(true);
+const buildGroups = useSuggestionIndex(shouldBuildTvSharedCollections);
 const collectionGroups = useMemo(
-  () => shouldBuildTvSharedCollections ? buildSharedMediaCollections(moviesForCollections, shows, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections, { includeSuggestions: true }) : [],
-  [shouldBuildTvSharedCollections, moviesForCollections, shows, booksForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides]
+  () => buildGroups ? buildSharedMediaCollections(moviesForCollections, shows, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections, { includeSuggestions: true }) : [],
+  [buildGroups, moviesForCollections, shows, booksForCollections, customCollections, collectionOrderOverrides, collectionAppearanceOverrides]
 );
 const sharedCollections = useMemo(() => collectionGroups.filter(group => !group.isSuggestion), [collectionGroups]);
 const collectionCountLoading = customCollectionsLoading || collectionOrderOverridesLoading || collectionAppearanceOverridesLoading;
 const collectionCountError = customCollectionsError || collectionOrderOverridesError || collectionAppearanceOverridesError;
 const collectionCount = useMemo(() => countSavedSharedCollections(moviesForCollections, shows, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections), [moviesForCollections, shows, customCollections, collectionOrderOverrides, collectionAppearanceOverrides, booksForCollections]);
+const suggestions = useCollectionSuggestions(collectionGroups, sharedCollections, !buildGroups || collectionCountLoading, collectionCountError);
 const collectionCountLabel = collectionCountError ? "Unavailable" : collectionCountLoading ? "…" : collectionCount;
 const selectedSharedCollection = useMemo(() => {
   const wantedId = String(selectedSharedCollectionId || "");
@@ -16553,12 +16564,12 @@ useEffect(() => {
   if (selectedSharedCollectionId || selectedShow) return;
   window.dispatchEvent(new CustomEvent("homestead-page-context", { detail: {
     library: "tv", title: tvView === "collections" ? "Collections" : "TV Shows", filterSort: tvView !== "collections", filterSortActive: tvSort !== "title" || tvGenreFilters.length > 0 || tvYearFilters.length > 0, filterSortCount: tvGenreFilters.length + tvYearFilters.length,
-    stats: tvView === "collections" ? [`${collectionCountLabel} Collections`] : [],
+    stats: tvView === "collections" ? [String(collectionCountLabel) + " Collections", suggestions.label + " Suggestions"] : [],
     appearanceScope: tvView === "collections" ? "collections" : "all",
     addActions: tvView === "collections" ? [{ id: "create-collection", label: "Create Collection", icon: "＋" }] : [],
     headerActions: [],
   }}));
-}, [tvView, selectedSharedCollectionId, collectionCount, collectionCountLabel, customCollectionsLoading, selectedShow?.id, tvSort, tvGenreFilters, tvYearFilters]);
+}, [tvView, selectedSharedCollectionId, collectionCount, collectionCountLabel, suggestions.label, customCollectionsLoading, selectedShow?.id, tvSort, tvGenreFilters, tvYearFilters]);
   useEffect(() => {
     if (!selectedShow && !selectedSharedCollection) return;
     window.dispatchEvent(new CustomEvent("homestead-page-context", { detail: {
@@ -16610,7 +16621,7 @@ useEffect(() => {
   if (selectedSharedCollection) {
     return (
       <>
-      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={moviesForCollections} shows={shows} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
+      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={moviesForCollections} shows={shows} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setTvView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
       <div className="tv-page">
         <MediaSectionTabs
           activeLibrary="tv"
@@ -16665,7 +16676,7 @@ useEffect(() => {
 
   return (
     <div className="tv-page">
-      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={moviesForCollections} shows={shows} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
+      {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={moviesForCollections} shows={shows} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setTvView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
 <MediaSectionTabs
   activeLibrary="tv"
   setActiveLibrary={(nextTab) => {
@@ -16688,6 +16699,7 @@ useEffect(() => {
         <nav className="library-view-tabs" aria-label="TV views">
           <button type="button" aria-current={tvView === "all" ? "page" : undefined} onClick={() => setTvView("all")}>All Shows <span>{shows.length}</span></button>
           <button type="button" aria-current={tvView === "collections" ? "page" : undefined} onClick={() => setTvView("collections")}>Collections <span>{collectionCountLabel}</span></button>
+        <SmartCollectionSuggestions model={suggestions} destinations={customCollections} onEdit={setCustomCollectionEditor} />
         </nav>
         {tvFilterOpen && <LibraryFilterOverlay title="TV Shows" genres={tvGenres} years={tvYears} selectedGenres={tvGenreFilters} selectedYears={tvYearFilters} sort={tvSort} onClose={() => setTvFilterOpen(false)} onChange={value => { setTvGenreFilters(value.genres); setTvYearFilters(value.years); setTvSort(value.sort); }} />}
         {tvView !== "collections" && (tvGenreFilters.length > 0 || tvYearFilters.length > 0) && <div className="movie-filter-strip movie-active-filter-strip" aria-label="Active TV filters">{tvGenreFilters.map(genre => <button className="movie-filter-chip active" key={genre} onClick={() => setTvGenreFilters(current => current.filter(item => item !== genre))}>Genre: {genre} ×</button>)}{tvYearFilters.map(year => <button className="movie-filter-chip active" key={year} onClick={() => setTvYearFilters(current => current.filter(item => item !== year))}>Year: {year} ×</button>)}</div>}
@@ -16700,8 +16712,7 @@ useEffect(() => {
 
           {collectionOrderOverridesError && <p className="small-muted">{collectionOrderOverridesError}</p>}
           {collectionOrderEditor && <CollectionOrderEditor collection={collectionOrderEditor} onCancel={() => setCollectionOrderEditor(null)} onSave={async (draft) => { await saveCollectionOrderOverride(draft); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} onReset={async (collection) => { await deleteCollectionOrderOverride(collection.id); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} />}
-          {!customCollectionsLoading && !customCollectionsError && sharedCollections.length === 0 && <div className="library-empty-state"><h3>No collections yet</h3><p>Click + to add a custom collection, or create one from the suggestions below.</p></div>}
-          <SmartCollectionSuggestions groups={collectionGroups.filter(group => group.isSuggestion)} saved={sharedCollections} onCreate={group => setCustomCollectionEditor({ ...group, id: undefined, source: "custom", generatedCollectionId: group.id })} />
+          {!customCollectionsLoading && !customCollectionsError && sharedCollections.length === 0 && <div className="library-empty-state"><h3>No collections yet</h3><p>Click + to add a custom collection, or create one from Suggestions.</p></div>}
           <div className="shared-collection-grid">
             {sharedCollections.map((collection) => (
               <SharedCollectionCard key={collection.id} collection={collection} onClick={() => { setCollectionSort(collection.source === "custom" || collection.hasManualOrder ? "manual" : "release-asc"); setSelectedSharedCollectionId(String(collection.id)); }} />

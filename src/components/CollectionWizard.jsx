@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useDialogFocus from '../hooks/useDialogFocus.js';
-import { collectionDraftId, collectionRowLabel, memberKey, seasonRows, splitSeason, groupSeason, membersFromRows, watchOrderFromRows, matchImportedRows } from '../utils/collection-draft.js';
+import { appendSuggestedRows, collectionDraftId, collectionRowLabel, memberKey, seasonRows, splitSeason, groupSeason, membersFromRows, watchOrderFromRows, matchImportedRows } from '../utils/collection-draft.js';
 
 export default function CollectionWizard({ collection, catalog, onSave, onCancel, onDelete }) {
   const [step, setStep] = useState(1);
@@ -17,10 +17,12 @@ export default function CollectionWizard({ collection, catalog, onSave, onCancel
   const dirty = useRef(false);
   const artworkDraftId = useRef(null);
   if (!artworkDraftId.current) artworkDraftId.current = collectionDraftId();
-  const [rows, setRows] = useState(() => collection?.watchOrder ? matchImportedRows(collection.watchOrder, catalog) : (collection?.savedItems || collection?.items || []).flatMap(reference => {
+  const { suggestedItems, ...savedCollection } = collection || {};
+  const withSuggestions = rows => appendSuggestedRows(rows, suggestedItems, catalog);
+  const [rows, setRows] = useState(() => withSuggestions(collection?.watchOrder ? matchImportedRows(collection.watchOrder, catalog) : (collection?.savedItems || collection?.items || []).flatMap(reference => {
     const item = catalog.find(candidate => memberKey(candidate) === memberKey(reference));
     return item ? seasonRows(item) : [{ ...reference, unit: 'title', unmatched: true }];
-  }));
+  })));
   const changeRows = action => { dirty.current = true; setRows(action); };
   const close = () => { if (!busy && (!dirty.current || window.confirm('Discard the unsaved collection changes?'))) onCancel(); };
   useDialogFocus({ selector: '.collection-wizard-overlay', onClose: close, canClose: !busy });
@@ -35,7 +37,7 @@ export default function CollectionWizard({ collection, catalog, onSave, onCancel
     fetch(`/api/collections/watch-order/${encodeURIComponent(collection.id)}`, { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (!response.ok) throw Error('Unable to load the saved playback order. Close and retry.');
       const data = await response.json();
-      if (data.order?.sections?.length) { setRows(matchImportedRows(data.order, catalog)); setSourceUrl(data.order.sourceUrl || ''); }
+      if (data.order?.sections?.length) { setRows(withSuggestions(matchImportedRows(data.order, catalog))); setSourceUrl(data.order.sourceUrl || ''); }
       setLoadingOrder(false);
     }).catch(error => { if (error.name !== 'AbortError') setStatus(error.message); });
     return () => controller.abort();
@@ -85,7 +87,7 @@ export default function CollectionWizard({ collection, catalog, onSave, onCancel
     if (!name.trim()) { setStep(1); return setStatus('Enter a collection name.'); }
     setBusy(true); setStatus('Saving collection…');
     try {
-      await onSave({ ...collection, id: collection?.id || artworkDraftId.current.replace(/^draft-/, 'custom-'), generatedCollectionId: collection?.generatedCollectionId || (collection?.source && collection.source !== 'custom' ? collection.id : ''), source: 'custom', name: name.trim(), description: description.trim(), poster, items: membersFromRows(rows), watchOrder: watchOrderFromRows(rows, name.trim(), sourceUrl) });
+      await onSave({ ...savedCollection, id: collection?.id || artworkDraftId.current.replace(/^draft-/, 'custom-'), generatedCollectionId: collection?.generatedCollectionId || (collection?.source && collection.source !== 'custom' ? collection.id : ''), source: 'custom', name: name.trim(), description: description.trim(), poster, items: membersFromRows(rows), watchOrder: watchOrderFromRows(rows, name.trim(), sourceUrl) });
       dirty.current = false;
     } catch (error) { setStatus(error.message || 'Save failed. Your draft is still open.'); } finally { setBusy(false); }
   };
