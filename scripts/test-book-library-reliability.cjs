@@ -99,7 +99,7 @@ test('actual CLI scans, live scans and repeated scans agree without rewriting ma
   const scan = () => execFileSync(process.execPath, ['scripts/scanners/scan-media.cjs', '--library', 'books'], {cwd: root, env: {...process.env, HOMESTEAD_DATA_DIR: data, MEDIA_ROOT: dir}, stdio: 'pipe'});
   scan(); const first = JSON.parse(fs.readFileSync(path.join(data, 'media-index.json'))).libraries.books;
   assert.equal(Object.keys(first).length, 2);
-  const liveCode = serverSource.slice(serverSource.indexOf('const BOOK_EBOOK_EXTENSIONS ='), serverSource.indexOf('function reconcileNestedBooksMediaIndex()'));
+  const liveCode = fs.readFileSync(path.join(__dirname, '..', 'live-index.cjs'), 'utf8').match(/const BOOK_EBOOK_EXTENSIONS =[\s\S]*?(?=function buildLiveMediaIndex\()/)[0];
   const live = vm.runInNewContext(liveCode + ';scanNestedBooksLibrary', {fs, path, crypto, readSetupConfig: () => ({folderMappings: {books: [books]}}), normalizeFolderList: v => v || [], require: name => {assert.equal(name, './src/server/book-library-scan.cjs'); return {buildBookLibrary};}});
   const second = live(first, {force: true}); assert.deepEqual(Object.keys(second).sort(), Object.keys(first).sort());
   scan(); const third = JSON.parse(fs.readFileSync(path.join(data, 'media-index.json'))).libraries.books;

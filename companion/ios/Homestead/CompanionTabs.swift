@@ -15,6 +15,27 @@ struct CompanionTabs: View {
     @State private var adultSection: AdultSection = .personal
     @State private var adultRevision = 0
     var body: some View {
+        VStack(spacing: 0) {
+            if let message = model.connectionError {
+                HStack(spacing: 10) {
+                    if model.checkingSession {
+                        ProgressView().controlSize(.small)
+                        Text("Checking connection…")
+                    } else {
+                        Image(systemName: "wifi.exclamationmark")
+                        Text(message).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Retry") { Task { await model.resumeConnection(force: true) } }
+                            .frame(minHeight: 44)
+                    }
+                }
+                .font(.footnote).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 48)
+                .homesteadPanel(radius: 14).padding(.horizontal, 12)
+            }
+            libraryTabs
+        }.background { HomesteadBackdrop() }
+    }
+    private var libraryTabs: some View {
         TabView(selection: $tab) {
             HomeDashboard(model: model, openSearch: { showSearch = true }) { selected in
                 category = selected
@@ -48,16 +69,6 @@ struct CompanionTabs: View {
             if !dedicatedBrowser && MediaLoadingPresentation.showsOverlay(tab: tab, busy: model.mediaBusy, loaded: model.mediaLoaded,
                                                      connectionFailed: model.connectionError != nil) {
                 MediaLoadingCard().allowsHitTesting(false)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let message = model.connectionError {
-                HStack {
-                    Label(model.checkingSession ? "Checking your Homestead connection…" : message,
-                          systemImage: "wifi.exclamationmark").font(.caption)
-                    Button("Retry") { Task { await model.resumeConnection(force: true) } }
-                        .disabled(model.checkingSession)
-                }.padding(12).homesteadPanel(radius: 14).padding(.horizontal, 12)
             }
         }
         .sheet(isPresented: $showAdd, onDismiss: {
@@ -422,6 +433,10 @@ private struct CompanionSettings: View {
                     if let date = model.mediaUpdatedAt {
                         LabeledContent("Library refreshed", value: date.formatted(date: .abbreviated, time: .shortened))
                     }
+                    if let summary = model.refreshSummary {
+                        Text(summary).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if model.mediaBusy { ProgressView("Refreshing library…") }
                     Button("Refresh media library") { Task { await model.refreshMedia(force: true) } }
                         .disabled(model.mediaBusy)
                     if let error = model.mediaError { Text(error).foregroundStyle(.orange) }

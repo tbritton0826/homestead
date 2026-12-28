@@ -5,6 +5,18 @@ final class V316Tests: XCTestCase {
     private func value(_ json: String) throws -> IndexValue { try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8)) }
     private func video(_ path: String) -> ProfileMediaFile { ProfileMediaFile(path: path, title: (path as NSString).lastPathComponent, video: true) }
 
+    func testCompatibilityURLStaysOnServerAndPreservesFileIdentity() throws {
+        let base = try XCTUnwrap(URL(string: "https://server.test:7312"))
+        let source = video("/api/file?path=%2Fmedia%2Fmovies%2FA%20%2B%20B.mkv")
+        let url = try XCTUnwrap(PlaybackCatalog.compatibilityURL(for: source, server: base))
+        XCTAssertEqual(url.host, base.host)
+        XCTAssertEqual(url.port, base.port)
+        XCTAssertEqual(url.path, "/api/media/mobile/index.m3u8")
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "/media/movies/A + B.mkv")
+        XCTAssertNil(PlaybackCatalog.compatibilityURL(for: video("https://outside.test/media/video.mkv"), server: base))
+        XCTAssertNil(PlaybackCatalog.compatibilityURL(for: video("/api/file?path=%2Fmedia%2F..%2Ftest.mkv"), server: base))
+    }
+
     func testMovieVersionsExcludeSidecarsAndBonusVideos() {
         let files = [video("/media/movies/Film/Film-1080p.mp4"), video("/media/movies/Film/Film-2160p.mkv"),
                      video("/media/movies/Film/trailer.mp4"), video("/media/movies/Film/extras/Interview.mp4"),
@@ -52,6 +64,8 @@ final class V316Tests: XCTestCase {
 
     func testPlaybackChoiceTimeAndSeekBounds() {
         XCTAssertFalse(PlaybackPresentation.needsChoice(resume: 0))
+        XCTAssertFalse(PlaybackPresentation.needsChoice(resume: 0.99))
+        XCTAssertTrue(PlaybackPresentation.needsChoice(resume: 1))
         XCTAssertFalse(PlaybackPresentation.needsChoice(resume: .nan))
         XCTAssertTrue(PlaybackPresentation.needsChoice(resume: 11))
         XCTAssertEqual(PlaybackPresentation.boundedSeek(-15, duration: 120), 0)

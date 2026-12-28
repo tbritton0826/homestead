@@ -11,6 +11,8 @@ final class CompanionModel {
     private(set) var checkingSession = false
     private var lastSessionCheck = Date.distantPast
     private var recoveryFailures = 0
+    private var retryMediaOnRecovery = false
+    private(set) var refreshSummary: String?
     private var pendingReadRecovery = false
     private var activeUserID: String?
     private(set) var accountRevision = UUID()
@@ -52,6 +54,9 @@ final class CompanionModel {
         guard screen == .recipes, let client, !client.isClosed,
               force || Date().timeIntervalSince(lastSessionCheck) >= ConnectionRecovery.delay(failures: recoveryFailures) else { return }
         let generation = sessionGeneration
+        // A successful probe invokes onServerResponse before connectionSession returns.
+        let hadWarning = connectionError != nil
+        let wasRecovering = hadWarning || recoveryFailures > 0 || pendingReadRecovery
         checkingSession = true; lastSessionCheck = Date()
         defer { checkingSession = false }
         do {
@@ -66,10 +71,16 @@ final class CompanionModel {
                 loadAppearance(session)
                 await refreshMedia()
             }
-            let recovering = connectionError != nil || recoveryFailures > 0 || pendingReadRecovery
+            let recovering = wasRecovering || pendingReadRecovery
             client.rememberSession(); connectionError = nil; recoveryFailures = 0; pendingReadRecovery = false
-            if recovering { NotificationCenter.default.post(name: .homesteadConnectionRecovered, object: client) }
-            if !mediaLoaded { Task { await self.refreshMedia() } }
+            if recovering {
+                NotificationCenter.default.post(name: .homesteadConnectionRecovered, object: client,
+                                                userInfo: ["hadWarning": hadWarning])
+            }
+            if !mediaLoaded || retryMediaOnRecovery {
+                let force = retryMediaOnRecovery
+                Task { await self.refreshMedia(force: force) }
+            }
         } catch {
             if self.client === client && generation == sessionGeneration && !Task.isCancelled && screen == .recipes {
                 guard ConnectionRecovery.failureCategory(error) != "cancelled" else { return }
@@ -114,7 +125,8 @@ final class CompanionModel {
     func refreshMedia(force: Bool = false) async {
         guard let client, !mediaBusy, force || !mediaLoaded else { return }
         let generation = sessionGeneration
-        mediaBusy = true; mediaError = nil
+        mediaBusy = true; mediaError = nil; retryMediaOnRecovery = false
+        let started = Date()
         defer { if self.client === client, generation == sessionGeneration { mediaBusy = false } }
         do {
             let index = try await client.mediaIndex(force: force)
@@ -122,6 +134,7 @@ final class CompanionModel {
             media = index.items
             mediaLoaded = true
             mediaUpdatedAt = Date()
+            refreshSummary = String(format: "%d items · %.1f s", media.count, Date().timeIntervalSince(started)) + "\n" + client.indexTransfer
         } catch {
             guard self.client === client, generation == sessionGeneration, screen == .recipes else { return }
             if Task.isCancelled { return }
@@ -130,7 +143,13 @@ final class CompanionModel {
                 media = []; recipes = []; screen = .login
                 self.error = "Your session ended. Please sign in again."
                 mediaLoaded = false; mediaUpdatedAt = nil
-            } else { mediaError = message(error) }
+            } else {
+                mediaError = message(error)
+                if ConnectionRecovery.isTransient(error) {
+                    retryMediaOnRecovery = true
+                    pendingReadRecovery = true
+                }
+            }
         }
     }
     func requestMediaRefresh() { Task { await refreshMedia(force: true) } }
@@ -239,6 +258,7 @@ final class CompanionModel {
     }
 
     private func resetMedia() {
+        retryMediaOnRecovery = false; refreshSummary = nil
         sessionGeneration = UUID()
         media = []; mediaLoaded = false; mediaBusy = false; mediaError = nil; mediaUpdatedAt = nil
     }

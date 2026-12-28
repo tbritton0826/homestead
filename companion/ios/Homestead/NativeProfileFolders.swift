@@ -7,14 +7,17 @@ struct ProfileFolderControl: View {
     let client: HomesteadClient
     @State private var selecting = false
     var body: some View {
-        Section("Photo destination") {
-            Button { selecting = true } label: {
-                LabeledContent("Folder", value: ProfileFolderPath.title(for: queue.photoCategory) + (queue.photoFolder.isEmpty ? "" : "/" + queue.photoFolder))
-            }.disabled(queue.uploading || queue.preparing)
-            if !queue.photoFolder.isEmpty { Button("Use default folder") { queue.photoFolder = "" }.disabled(queue.uploading) }
-            Text("Choose or create a folder within this profile's selected photo tab. Videos keep their existing video destination.").font(.caption)
-        }.sheet(isPresented: $selecting) {
-            NativeProfileFolderPicker(target: target, client: client, type: queue.photoCategory, selected: $queue.photoFolder)
+        if !queue.photoCategory.isEmpty && !queue.loadingChoices && queue.choiceError == nil &&
+            (queue.items.isEmpty || queue.items.contains(where: { !$0.video })) {
+            Section("Photo folder") {
+                Button { selecting = true } label: {
+                    LabeledContent("Folder", value: ProfileFolderPath.title(for: queue.photoCategory) + (queue.photoFolder.isEmpty ? "" : "/" + queue.photoFolder))
+                }.disabled(queue.uploading || queue.preparing)
+                if !queue.photoFolder.isEmpty { Button("Use default folder") { queue.photoFolder = "" }.disabled(queue.uploading) }
+                Text("Choose or create a subfolder for photos.").font(.caption)
+            }.sheet(isPresented: $selecting) {
+                NativeProfileFolderPicker(target: target, client: client, type: queue.photoCategory, selected: $queue.photoFolder)
+            }
         }
     }
 }

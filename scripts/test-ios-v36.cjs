@@ -126,3 +126,71 @@ test('actual upload writer saves binary bytes in the selected existing folder an
   assert.throws(() => context.saveAdultUploadedMediaToProfile({ file, profileDir: profile, importType: 'photo', destinationFolder: 'missing' }));
   assert.match(source, /app\.post\(\["\/api\/adult\/import-upload", "\/api\/adult\/profile-media-upload"\], homesteadAccess\.requireAdmin/);
 });
+
+const selection = require('../src/server/profile-destinations.cjs');
+test('upload choices follow library and configured tab visibility', () => {
+  const ids = (library, config = {}) => selection.destinations(config, library).map(row => row.id);
+  assert(ids('personal').includes('keepsakes'));
+  assert(ids('personal').includes('keepsakeVideo'));
+  assert(!ids('performers').includes('keepsakes'));
+  assert(ids('performers').includes('scene'));
+  assert(!ids('celebrities').includes('scene'));
+  assert.deepEqual(ids('children'), []);
+  const custom = ids('personal', {adultProfileTabs:{personal:{keepsakes:false, ai:false, photos:false}}});
+  for (const id of ['keepsakes','keepsakeVideo','ai','aiVideo','photo']) assert(!custom.includes(id));
+});
+test('each offered photo or video destination saves within its own directory and supports safe photo subfolders', t => {
+  const {profile,library} = fixture(t);
+  const service = createProfileFolderService({roots:()=>[library], findProfile:()=>profile, typeFolders:selection.folders});
+  const save = (choice, destinationFolder = '', ext = choice.video ? '.mov' : '.jpg') => selection.saveSelection({
+    service,profileDir:profile,choice,destinationFolder,fs,file:{originalName:'example'+ext,buffer:Buffer.from('test')},
+    videoExtensions:new Set(['.mov']),imageExtensions:new Set(['.jpg']),videoLimit:100,imageLimit:100
+  });
+  const choices = [...selection.destinations({}, 'personal'), ...selection.destinations({}, 'performers')];
+  for (const choice of choices) {
+    const result = save(choice);
+    assert.equal(path.dirname(result.destination),path.join(profile,selection.folders[choice.id]));
+    assert.equal(fs.readFileSync(result.destination,'utf8'),'test');
+    assert.throws(()=>save(choice,'',choice.video?'.jpg':'.mov'));
+  }
+  const keepsakes = choices.find(d=>d.id==='keepsakes');
+  for (const ext of ['.heic','.heif','.avif']) assert(save(keepsakes,'',ext).destination.endsWith(ext));
+  service.create(profile,'keepsakes','','Memories');
+  assert.equal(path.dirname(save(keepsakes,'Memories').destination),path.join(profile,'keepsakes','Memories'));
+  assert.throws(()=>save(keepsakes,'Missing'));
+  assert.throws(()=>save(keepsakes,'../photos'));
+  assert.throws(()=>save(choices.find(d=>d.id==='keepsakeVideo'),'Memories'));
+});
+test('multipart v2 upload confirms the chosen library and rechecks disabled tabs and account access', async t => {
+  const {profile,library}=fixture(t);
+  const app=express(), source=fs.readFileSync(path.join(__dirname,'..','server.cjs'),'utf8');
+  const profileFolderService=createProfileFolderService({roots:()=>[library],findProfile:()=>profile,typeFolders:selection.folders});
+  const config={enabledLibraries:{adult:true},adultProfileTabs:{personal:{keepsakes:true}}};
+  const next=(_req,_res,proceed)=>proceed();
+  const context={app,fs,path,Buffer,process:{env:{}},profileFolderService,profileDestinations:selection,
+    canEditProfileFolder,readSetupConfig:()=>config,homesteadAccess:{requireAdmin:next,requireFeature:()=>next,
+      accessContext:req=>({user:{role:req.headers['x-test-role']},fullAdultAccess:true})},
+    ADULT_IMPORT_MAX_IMAGE_BYTES:1024,ADULT_IMPORT_MAX_VIDEO_BYTES:1024,
+    ADULT_IMPORT_IMAGE_EXTS:new Set(['.jpg']),ADULT_IMPORT_VIDEO_EXTS:new Set(['.mp4']),
+    sanitizeAdultImportSegment:v=>v,appendAdultImportRecord:()=>{},runMediaScan:()=>{},adultLibraryIdFromProfileLibrary:v=>v};
+  const upload=source.indexOf('app.post(["/api/adult/import-upload"');
+  vm.runInNewContext(source.slice(source.indexOf('function readRequestBuffer('),source.indexOf('function inferAdultUploadMediaType('))+
+    source.slice(source.indexOf('app.get("/api/adult/profile-destinations"'),source.indexOf('const profileFolderService ='))+
+    source.slice(upload,source.indexOf('\n});',upload)+4),context);
+  const base=await start(t,app);
+  const headers={'x-test-role':'owner'};
+  const listing=await (await fetch(base+'/api/adult/profile-destinations?library=personal&profileId=example',{headers})).json();
+  assert(listing.choices.some(c=>c.id==='keepsakes'));
+  const body=new FormData();
+  for(const [key,value] of Object.entries({profileFolderVersion:'2',profileId:'example',targetLibrary:'personal',importType:'keepsakes',destinationFolder:''})) body.append(key,value);
+  body.append('files',new Blob(['sample-original'],{type:'image/heic'}),'photo.heic');
+  const send=h=>fetch(base+'/api/adult/profile-media-upload',{method:'POST',headers:h,body});
+  assert.equal((await send({})).status,403);
+  const result=await (await send(headers)).json();
+  assert.equal(result.importedAs,'keepsakes',result.error);
+  assert.equal(path.dirname(result.destination),path.join(profile,'keepsakes'));
+  assert.equal(fs.readFileSync(result.destination,'utf8'),'sample-original');
+  config.adultProfileTabs.personal.keepsakes=false;
+  assert.equal((await send(headers)).status,400);
+  assert.equal(fs.readdirSync(path.join(profile,'keepsakes')).length,1);
+});

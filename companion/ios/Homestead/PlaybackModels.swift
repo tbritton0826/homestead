@@ -14,6 +14,19 @@ struct PlaybackHistory: Decodable {
     let entries: [String: PlaybackPosition]
 }
 enum PlaybackCatalog {
+    static func compatibilityURL(for file: ProfileMediaFile, server: URL) -> URL? {
+        guard file.video, !file.audio,
+              let direct = ProfileMediaFile.url(path: file.path, server: server, preview: false),
+              let source = URLComponents(url: direct, resolvingAgainstBaseURL: false) else { return nil }
+        let path = source.path == "/api/file" ? source.queryItems?.first(where: { $0.name == "path" })?.value : source.path
+        guard let path, path.hasPrefix("/") else { return nil }
+        var address = URLComponents(url: server.appendingPathComponent("api/media/mobile/index.m3u8"), resolvingAgainstBaseURL: false)
+        address?.queryItems = [URLQueryItem(name: "path", value: path)]
+        if let query = address?.percentEncodedQuery {
+            address?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%2B")
+        }
+        return address?.url
+    }
     static func artworkByFile(_ index: IndexValue) -> [String: String] {
         let libraries = index["libraries"] ?? index
         let keys = MediaCategory.allCases.flatMap(\.aliases) + ["personal", "girls", "performers", "celebrities", "adultPhotos", "adultVideos"]

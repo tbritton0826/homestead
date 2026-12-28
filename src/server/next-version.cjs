@@ -262,7 +262,8 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
     const configuredOrigin = String(process.env.HOMESTEAD_PUBLIC_ORIGIN || setup.network?.publicOrigin || "").replace(/\/$/, "");
     const subscription = subscriptionService.status();
     res.json({ ok: true, platform: {
-      version: "0.6.8.65",
+      version: "0.6.8.66",
+      profileDestinationVersion: 2,
       edition: subscription.tier,
       installationId: String(process.env.HOMESTEAD_INSTALLATION_ID || ""),
       planLabel: subscription.name,
@@ -603,102 +604,20 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
       req.homesteadAccess = access;
       next();
     },
+    indexPolicy(req, keys) {
+      // Resolve permissions here; the worker never receives a session cookie or account record.
+      const context = accessContext(req);
+      if (ensureAccounts().authEnabled && !context.user) throw Object.assign(new Error("Sign in again"), {status:401});
+      const { user, fullAdultAccess, adultAccessMode, adultSublibraryAccess, linkedAdultProfileId } = context;
+      const unrestricted = !user || user.role === "owner" || user.allowedLibraries?.includes("*");
+      const access = { user: unrestricted ? null : {}, fullAdultAccess, adultAccessMode, adultSublibraryAccess, linkedAdultProfileId };
+      const enabled = ["photos","family","liveTV","adult"].filter(configuredLibraryEnabled);
+      const allowed = unrestricted ? [] : [...new Set([...keys, "movies","tvshows","books","music","youtube","photos","liveTV"])]
+        .filter(key => canAccessLibrary(user, key));
+      return { access, enabled, allowed };
+    },
     filterMediaIndex(req, index = {}) {
-      const configuredIndex = require("./photo-library.cjs").separatePhotoLibraries({ ...index, libraries: { ...(index.libraries || {}) } }, readSetupConfig() || {});
-      const subscriptionLibraryAliases = {
-        photos: ["photos"],
-        family: ["family"],
-        liveTV: ["liveTV", "livetv"],
-        adult: ["adult", "personal", "girls", "performers", "celebrities", "adultPhotos", "adultVideos"],
-      };
-      Object.entries(subscriptionLibraryAliases).forEach(([libraryId, keys]) => {
-        if (configuredLibraryEnabled(libraryId)) return;
-        keys.forEach((key) => {
-          if (Object.prototype.hasOwnProperty.call(configuredIndex, key)) configuredIndex[key] = Array.isArray(configuredIndex[key]) ? [] : {};
-          if (Object.prototype.hasOwnProperty.call(configuredIndex.libraries, key)) configuredIndex.libraries[key] = Array.isArray(configuredIndex.libraries[key]) ? [] : {};
-        });
-      });
-      const access = accessContext(req);
-      if (!access.user || access.user.role === "owner" || access.user.allowedLibraries?.includes("*")) return configuredIndex;
-      const redactProfile = (profile = {}) => {
-        const adultAccess = access.adultSublibraryAccess || emptyAdultSublibraryAccess();
-        const bodyKeys = ["height", "weight", "weightUnit", "measurements", "measurementsRaw", "bodyMeasurements", "bust", "waist", "hips", "braBand", "cupSize", "braSize", "pantySize", "pantySizeSystem", "shoeSize", "dressSize", "clothingSize", "hairColor", "eyeColor", "tattoos", "piercings", "body", "bodyDetails", "clothingSizes"];
-        const privateKeys = ["privateNotes", "profilePrivateNotes", "profileNotes", "privateNoteCards"];
-        const timelineKeys = ["timeline", "timelineEntries", "profileTimeline"];
-        const strip = (value = {}) => {
-          const next = { ...value };
-          privateKeys.forEach((key) => delete next[key]);
-          if (!adultAccess.bodyDetails) bodyKeys.forEach((key) => delete next[key]);
-          if (!adultAccess.timelines) timelineKeys.forEach((key) => delete next[key]);
-          return next;
-        };
-        const next = strip(profile);
-        if (profile.metadata && typeof profile.metadata === "object") next.metadata = strip(profile.metadata);
-        return next;
-      };
-      const redactCollection = (collection = {}) => Object.fromEntries(Object.entries(collection || {}).map(([key, profile]) => [key, redactProfile(profile)]));
-      const libraries = { ...(configuredIndex.libraries || {}) };
-      const filteredIndex = { ...configuredIndex, libraries };
-      for (const libraryId of Object.keys(libraries)) {
-        if (!["personal", "girls", "performers", "celebrities", "adult"].includes(libraryId.toLowerCase()) && !canAccessLibrary(access.user, libraryId)) {
-          libraries[libraryId] = {};
-        }
-      }
-      const topLevelLibraryKeys = {
-        movies: ["movies"],
-        tvshows: ["tv", "tvShows"],
-        books: ["books"],
-        music: ["music", "musicArtists"],
-        youtube: ["youtube", "youtubeCreators"],
-        photos: ["photos"],
-        liveTV: ["liveTV", "livetv"],
-      };
-      const emptyLike = (value) => Array.isArray(value) ? [] : {};
-      Object.entries(topLevelLibraryKeys).forEach(([libraryId, keys]) => {
-        if (canAccessLibrary(access.user, libraryId)) return;
-        keys.forEach((key) => {
-          if (Object.prototype.hasOwnProperty.call(filteredIndex, key)) filteredIndex[key] = emptyLike(filteredIndex[key]);
-        });
-      });
-      if (access.fullAdultAccess) return filteredIndex;
-      const adultAccess = access.adultSublibraryAccess || emptyAdultSublibraryAccess();
-      const linkedNeedle = String(access.linkedAdultProfileId || "").trim().toLowerCase();
-      const personalEntries = [
-        ...Object.entries(libraries.personal || {}),
-        ...Object.entries(libraries.girls || {}),
-      ];
-      const linkedEntry = linkedNeedle
-        ? personalEntries.find(([profileKey, profile]) => {
-            const candidates = [profileKey, profile?.id, profile?.profileId, profile?.slug, profile?.name, profile?.title, profile?.displayName]
-              .map((value) => String(value || "").trim().toLowerCase())
-              .filter(Boolean);
-            return candidates.includes(linkedNeedle);
-          })
-        : null;
-      const linkedKey = linkedEntry?.[0] || "";
-      const linkedProfile = linkedEntry?.[1] || null;
-      libraries.personal = access.adultAccessMode === "linked-profile"
-        ? (linkedProfile ? { [linkedKey]: redactProfile(linkedProfile) } : {})
-        : adultAccess.personalProfiles ? redactCollection(libraries.personal || {}) : {};
-      // Older Homestead scanners wrote Personal profiles under `girls`. Keep the
-      // same one-profile view in both aliases so either client generation works.
-      libraries.girls = access.adultAccessMode === "linked-profile"
-        ? (linkedProfile ? { [linkedKey]: redactProfile(linkedProfile) } : {})
-        : adultAccess.personalProfiles ? redactCollection(libraries.girls || {}) : {};
-      libraries.performers = adultAccess.performers ? redactCollection(libraries.performers || {}) : {};
-      libraries.celebrities = adultAccess.celebrities ? redactCollection(libraries.celebrities || {}) : {};
-      libraries.adultPhotos = adultAccess.adultPhotos ? (libraries.adultPhotos || {}) : {};
-      libraries.adultVideos = adultAccess.adultVideos ? (libraries.adultVideos || {}) : {};
-      return {
-        ...filteredIndex,
-        libraries,
-        personal: libraries.personal,
-        girls: {},
-        performers: libraries.performers,
-        celebrities: libraries.celebrities,
-        adultPhotos: libraries.adultPhotos,
-        adultVideos: libraries.adultVideos,
-      };
+      return filterIndex(index, readSetupConfig() || {}, accessContext(req), configuredLibraryEnabled, canAccessLibrary);
     },
     authorizeMedia(req, res, next) {
       const state = ensureAccounts();
@@ -759,4 +678,104 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
   };
 }
 
-module.exports = { registerNextVersionRoutes };
+function filterIndex(index, setup, access, configuredLibraryEnabled, canAccessLibrary) {
+  const configuredIndex = require("./photo-library.cjs").separatePhotoLibraries({ ...index, libraries: { ...(index.libraries || {}) } }, setup);
+  const subscriptionLibraryAliases = {
+    photos: ["photos"],
+    family: ["family"],
+    liveTV: ["liveTV", "livetv"],
+    adult: ["adult", "personal", "girls", "performers", "celebrities", "adultPhotos", "adultVideos"],
+  };
+  Object.entries(subscriptionLibraryAliases).forEach(([libraryId, keys]) => {
+    if (configuredLibraryEnabled(libraryId)) return;
+    keys.forEach((key) => {
+      if (Object.prototype.hasOwnProperty.call(configuredIndex, key)) configuredIndex[key] = Array.isArray(configuredIndex[key]) ? [] : {};
+      if (Object.prototype.hasOwnProperty.call(configuredIndex.libraries, key)) configuredIndex.libraries[key] = Array.isArray(configuredIndex.libraries[key]) ? [] : {};
+    });
+  });
+
+  if (!access.user || access.user.role === "owner" || access.user.allowedLibraries?.includes("*")) return configuredIndex;
+  const redactProfile = (profile = {}) => {
+    const adultAccess = access.adultSublibraryAccess || {};
+    const bodyKeys = ["height", "weight", "weightUnit", "measurements", "measurementsRaw", "bodyMeasurements", "bust", "waist", "hips", "braBand", "cupSize", "braSize", "pantySize", "pantySizeSystem", "shoeSize", "dressSize", "clothingSize", "hairColor", "eyeColor", "tattoos", "piercings", "body", "bodyDetails", "clothingSizes"];
+    const privateKeys = ["privateNotes", "profilePrivateNotes", "profileNotes", "privateNoteCards"];
+    const timelineKeys = ["timeline", "timelineEntries", "profileTimeline"];
+    const strip = (value = {}) => {
+      const next = { ...value };
+      privateKeys.forEach((key) => delete next[key]);
+      if (!adultAccess.bodyDetails) bodyKeys.forEach((key) => delete next[key]);
+      if (!adultAccess.timelines) timelineKeys.forEach((key) => delete next[key]);
+      return next;
+    };
+    const next = strip(profile);
+    if (profile.metadata && typeof profile.metadata === "object") next.metadata = strip(profile.metadata);
+    return next;
+  };
+  const redactCollection = (collection = {}) => Object.fromEntries(Object.entries(collection || {}).map(([key, profile]) => [key, redactProfile(profile)]));
+  const libraries = { ...(configuredIndex.libraries || {}) };
+  const filteredIndex = { ...configuredIndex, libraries };
+  for (const libraryId of Object.keys(libraries)) {
+    if (!["personal", "girls", "performers", "celebrities", "adult"].includes(libraryId.toLowerCase()) && !canAccessLibrary(access.user, libraryId)) {
+      libraries[libraryId] = {};
+    }
+  }
+  const topLevelLibraryKeys = {
+    movies: ["movies"],
+    tvshows: ["tv", "tvShows"],
+    books: ["books"],
+    music: ["music", "musicArtists"],
+    youtube: ["youtube", "youtubeCreators"],
+    photos: ["photos"],
+    liveTV: ["liveTV", "livetv"],
+  };
+  const emptyLike = (value) => Array.isArray(value) ? [] : {};
+  Object.entries(topLevelLibraryKeys).forEach(([libraryId, keys]) => {
+    if (canAccessLibrary(access.user, libraryId)) return;
+    keys.forEach((key) => {
+      if (Object.prototype.hasOwnProperty.call(filteredIndex, key)) filteredIndex[key] = emptyLike(filteredIndex[key]);
+    });
+  });
+  if (access.fullAdultAccess) return filteredIndex;
+  const adultAccess = access.adultSublibraryAccess || {};
+  const linkedNeedle = String(access.linkedAdultProfileId || "").trim().toLowerCase();
+  const personalEntries = [
+    ...Object.entries(libraries.personal || {}),
+    ...Object.entries(libraries.girls || {}),
+  ];
+  const linkedEntry = linkedNeedle
+    ? personalEntries.find(([profileKey, profile]) => {
+        const candidates = [profileKey, profile?.id, profile?.profileId, profile?.slug, profile?.name, profile?.title, profile?.displayName]
+          .map((value) => String(value || "").trim().toLowerCase())
+          .filter(Boolean);
+        return candidates.includes(linkedNeedle);
+      })
+    : null;
+  const linkedKey = linkedEntry?.[0] || "";
+  const linkedProfile = linkedEntry?.[1] || null;
+  libraries.personal = access.adultAccessMode === "linked-profile"
+    ? (linkedProfile ? { [linkedKey]: redactProfile(linkedProfile) } : {})
+    : adultAccess.personalProfiles ? redactCollection(libraries.personal || {}) : {};
+  // Older Homestead scanners wrote Personal profiles under `girls`. Keep the
+  // same one-profile view in both aliases so either client generation works.
+  libraries.girls = access.adultAccessMode === "linked-profile"
+    ? (linkedProfile ? { [linkedKey]: redactProfile(linkedProfile) } : {})
+    : adultAccess.personalProfiles ? redactCollection(libraries.girls || {}) : {};
+  libraries.performers = adultAccess.performers ? redactCollection(libraries.performers || {}) : {};
+  libraries.celebrities = adultAccess.celebrities ? redactCollection(libraries.celebrities || {}) : {};
+  libraries.adultPhotos = adultAccess.adultPhotos ? (libraries.adultPhotos || {}) : {};
+  libraries.adultVideos = adultAccess.adultVideos ? (libraries.adultVideos || {}) : {};
+  return {
+    ...filteredIndex,
+    libraries,
+    personal: libraries.personal,
+    girls: {},
+    performers: libraries.performers,
+    celebrities: libraries.celebrities,
+    adultPhotos: libraries.adultPhotos,
+    adultVideos: libraries.adultVideos,
+  };
+}
+function filterIndexWithPolicy(index, setup, {access, enabled, allowed}) {
+  return filterIndex(index, setup, access, key => enabled.includes(key), (_, key) => allowed.includes(key));
+}
+module.exports = { registerNextVersionRoutes, filterIndexWithPolicy };

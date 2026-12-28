@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import Combine
 
 enum FamilySection: String, CaseIterable, Identifiable {
     case home = "family"
@@ -27,18 +28,31 @@ struct FamilyLibraryView: View {
     @Binding var section: FamilySection
     @State private var allowed: [FamilySection] = []
     @State private var ready = false
+    @State private var accessAttempt = UUID()
+    @State private var retriedAccess = false
     @State private var error: String?
     @State private var accountID = ""
     var body: some View {
         VStack(spacing: 0) {
             CompactLibraryHeader(title: "Family", symbol: "person.3") {
-                Picker("Family library", selection: $section) {
-                    ForEach(allowed) { Text($0.title).tag($0) }
-                }.pickerStyle(.menu)
+                if allowed.contains(section) {
+                    Picker("Family library", selection: $section) {
+                        ForEach(allowed) { Text($0.title).tag($0) }
+                    }.pickerStyle(.menu)
+                }
             }
-            if !ready { HomesteadLoadingCard(message: "Loading Family…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if !ready {
+                ProgressView("Checking Family access…").padding()
+                Spacer()
+            }
             else if let error {
-                VStack { Text(error); Button("Retry") { Task { await authorize() } } }.padding()
+                ContentUnavailableView {
+                    Label("Family couldn’t connect", systemImage: "wifi.exclamationmark")
+                } description: { Text(error) } actions: {
+                    if model.connectionError == nil {
+                        Button("Retry") { retriedAccess = false; accessAttempt = UUID() }.buttonStyle(.bordered)
+                    }
+                }
             } else if !allowed.contains(section) {
                 ContentUnavailableView("Family unavailable", systemImage: "lock", description: Text("No Family libraries are enabled for this account."))
             } else if section == .recipes {
@@ -49,20 +63,41 @@ struct FamilyLibraryView: View {
                 NativeFamilyPage(section: section, allowed: allowed, client: client, accountID: accountID, navigate: { section = $0 }).id(section)
             }
         }.background { HomesteadBackdrop() }
-        .task { await authorize() }
+        .task(id: accessAttempt) { await authorize(accessAttempt) }
+        .task(id: accessAttempt) {
+            let current = accessAttempt
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard current == accessAttempt, !ready else { return }
+            error = "The server is taking too long to verify your access."
+            ready = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .homesteadConnectionRecovered)) { notification in
+            guard let sender = notification.object as? HomesteadClient, sender === model.client else { return }
+            guard !ready || error != nil else { return }
+            guard !retriedAccess || notification.userInfo?["hadWarning"] as? Bool == true else { return }
+            retriedAccess = true
+            accessAttempt = UUID()
+        }
     }
-    private func authorize() async {
+    private func authorize(_ attempt: UUID) async {
         ready = false; error = nil; allowed = []
-        defer { ready = true }
-        guard let client = model.client, !client.isClosed else { return }
+        defer { if attempt == accessAttempt && !Task.isCancelled { ready = true } }
+        guard let client = model.client, !client.isClosed else {
+            error = "Reconnect to your server to check access."; return
+        }
         do {
-            let session: IndexValue = try await client.request("api/auth/session")
-            let config: IndexValue = try await client.request("api/setup-config")
-            try Task.checkCancellation()
-            allowed = FamilyCatalog.allowed(session: session, config: config).compactMap(FamilySection.init(rawValue:))
+            async let sessionRead: IndexValue = client.request("api/auth/session", timeout: 6)
+            async let configRead: IndexValue = client.request("api/setup-config", timeout: 6)
+            let (session, config) = try await (sessionRead, configRead)
+            guard attempt == accessAttempt, !Task.isCancelled, client === model.client, !client.isClosed else { return }
+            let sections = FamilyCatalog.allowed(session: session, config: config).compactMap(FamilySection.init(rawValue:))
             accountID = session["user"]?["id"]?.text ?? "local-owner"
-            if !allowed.contains(section), let first = allowed.first { section = first }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            if !sections.contains(section), let first = sections.first { section = first }
+            error = nil; retriedAccess = false
+            allowed = sections
+        } catch {
+            if attempt == accessAttempt && !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 }
 
@@ -74,8 +109,12 @@ private struct NativeFamilyPage: View {
     let navigate: (FamilySection) -> Void
     @State private var index: IndexValue = .object([:])
     @State private var events: [FamilyCalendarEvent] = []
-    @State private var busy = false
-    @State private var error: String?
+    @State private var reading = Set<String>()
+    @State private var failures: [String: String] = [:]
+    @State private var attempt = UUID()
+    @State private var forceRead = false
+    @State private var retriedRead = false
+    private var busy: Bool { !reading.isEmpty || !failures.isEmpty }
     @State private var tab = "Overview"
     @State private var viewing: ProfileMediaFile?
     @State private var document: ProfileMediaFile?
@@ -88,9 +127,11 @@ private struct NativeFamilyPage: View {
     private var calendarPreferencesKey: String { AppearancePreferences.storageKey(server: client.baseURL.absoluteString, user: accountID) + ".calendar.sources" }
     private var archive: [FamilyRecord] { FamilyCatalog.records(index, library: "family") }
     private var pets: [FamilyRecord] { FamilyCatalog.records(index, library: "pets") }
+    @State private var peopleOverride: IndexValue?
     private var people: [FamilyRecord] {
         var seen = Set<String>()
-        return (FamilyCatalog.records(index, library: "people") + FamilyCatalog.records(index, library: "familyProfiles")).filter { seen.insert($0.id).inserted }
+        let source = peopleOverride.map { IndexValue.object(["people": $0]) } ?? index
+        return (FamilyCatalog.records(source, library: "people") + FamilyCatalog.records(index, library: "familyProfiles")).filter { seen.insert($0.id).inserted }
     }
     private var files: [ProfileMediaFile] { archive.flatMap(\.files) }
     private var tabs: [String] {
@@ -104,7 +145,18 @@ private struct NativeFamilyPage: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if let error { Text(error).foregroundStyle(.orange); Button("Retry") { Task { await load() } } }
+                    if !reading.isEmpty {
+                        ProgressView("Loading " + reading.sorted().joined(separator: ", ") + "…")
+                            .font(.footnote).controlSize(.small)
+                    }
+                    if !failures.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(failures.keys.sorted(), id: \.self) { key in
+                                Text(key + " · " + (failures[key] ?? "")).font(.footnote)
+                            }
+                            Button("Retry Family") { restart() }.buttonStyle(.bordered)
+                        }.padding().homesteadPanel(radius: 14)
+                    }
                     if !tabs.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack {
@@ -125,10 +177,9 @@ private struct NativeFamilyPage: View {
                     }
                 }.padding().frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
             }.homesteadCanvas().toolbar(.hidden, for: .navigationBar)
-                .refreshable { await load(force: true) }.task {
+                .refreshable { restart(force: true) }.task {
                     if let first = tabs.first { tab = first }
                     hiddenSources = Set(UserDefaults.standard.stringArray(forKey: calendarPreferencesKey) ?? [])
-                    await load()
                 }
                 .onChange(of: hiddenSources) { _, value in UserDefaults.standard.set(value.sorted(), forKey: calendarPreferencesKey) }
                 .fullScreenCover(item: $viewing) { NativeMediaViewer(initial: $0, files: files, client: client) }
@@ -137,18 +188,30 @@ private struct NativeFamilyPage: View {
                         NavigationStack { BookReadingView(files: [file], client: client).toolbar { Button("Close") { document = nil } } }
                     } else { NativeDocumentView(file: file, client: client) }
                 }
-                .sheet(item: $editingEvent) { NativeCalendarEditor(event: $0, client: client) { Task { await load() } } }
-                .sheet(isPresented: $addingEvent) { NativeCalendarEditor(event: nil, client: client) { Task { await load() } } }
-                .sheet(isPresented: $showTools) { NativeCalendarTools(client: client, hiddenSources: $hiddenSources) { Task { await load() } } }
+                .sheet(item: $editingEvent) { NativeCalendarEditor(event: $0, client: client) { restart() } }
+                .sheet(isPresented: $addingEvent) { NativeCalendarEditor(event: nil, client: client) { restart() } }
+                .sheet(isPresented: $showTools) { NativeCalendarTools(client: client, hiddenSources: $hiddenSources) { restart() } }
         }
-        .homesteadLoading(busy, message: "Loading Family…")
+        .task(id: attempt) { await load(attempt, force: forceRead) }
+        .task(id: attempt) {
+            let current = attempt
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard current == attempt else { return }
+            for key in reading { failures[key] = "Taking longer than expected. You can retry now." }
+            reading.removeAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .homesteadConnectionRecovered)) { notification in
+            guard let sender = notification.object as? HomesteadClient, sender === client, busy else { return }
+            guard !retriedRead || notification.userInfo?["hadWarning"] as? Bool == true else { return }
+            restart(automatic: true)
+        }
     }
     private var home: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Family Home").font(.largeTitle.bold())
             Text("Coming Up").font(.title2.bold())
             ForEach(Array(events.filter { $0.date >= Self.today }.prefix(8))) { event in eventRow(event) }
-            if events.isEmpty { Text("No upcoming household events.").foregroundStyle(.secondary) }
+            if events.isEmpty && !busy { Text("No upcoming household events.").foregroundStyle(.secondary) }
             Text("Recent Memories").font(.title2.bold())
             gallery(Array(files.filter { !$0.playable }.prefix(12)))
         }
@@ -159,7 +222,7 @@ private struct NativeFamilyPage: View {
         case "Photos": gallery(files.filter { !$0.playable })
         case "Videos": gallery(files.filter(\.video))
         case "Albums": records(archive, symbol: "photo.on.rectangle")
-        case "Timeline": ForEach(events) { eventRow($0) }; if events.isEmpty { empty("No family timeline events", "calendar") }
+        case "Timeline": ForEach(events) { eventRow($0) }; if events.isEmpty && !busy { empty("No family timeline events", "calendar") }
         case "Documents": documents(archive.flatMap(\.documents))
         case "Tagged People": records(people, symbol: "person")
         default: gallery(Array(files.filter { !$0.playable }.prefix(24)))
@@ -173,7 +236,7 @@ private struct NativeFamilyPage: View {
                 ForEach(allowed.filter { $0 != .households }) { library in Button(library.title) { navigate(library) }.frame(minHeight: 44) }
             } else {
                 let rows = FamilyCatalog.records(index, library: "households")
-                if rows.isEmpty {
+                if rows.isEmpty && !busy {
                     Text(tab == "Invites" ? "No household invitations." : "No connected households.").font(.headline)
                     Text("Remote household linking is planned on the server; no connections are invented here.").foregroundStyle(.secondary)
                 } else { records(rows, symbol: "house") }
@@ -183,7 +246,7 @@ private struct NativeFamilyPage: View {
     private var familyTree: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Family Tree").font(.largeTitle.bold())
-            if people.isEmpty { empty("No family relationships are available", "tree") }
+            if people.isEmpty && !busy { empty("No family relationships are available", "tree") }
             ForEach(people) { person in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(person.title).font(.title3.bold())
@@ -262,27 +325,48 @@ private struct NativeFamilyPage: View {
     private static func dateString(_ date: Date) -> String {
         FamilyCalendarDate.formatter("yyyy-MM-dd").string(from: date)
     }
-    private func load(force: Bool = false) async {
-        guard !busy, !client.isClosed else { return }
-        busy = true; error = nil
-        defer { busy = false }
+    private func restart(force: Bool = false, automatic: Bool = false) {
+        retriedRead = automatic
+        forceRead = force
+        attempt = UUID()
+    }
+    private func load(_ current: UUID, force: Bool) async {
+        guard current == attempt, !client.isClosed else { return }
+        failures = [:]; reading = []
+        let needsCalendar = allowed.contains(.calendar) && [.home, .calendar, .archive, .households].contains(section)
+        if section != .calendar { reading.insert("library") }
+        if needsCalendar { reading.insert("calendar") }
+        if section == .tree || section == .archive { reading.insert("people") }
+        async let library: Void = read("library", current, force)
+        async let schedule: Void = read("calendar", current, force)
+        async let peopleRead: Void = read("people", current, force)
+        _ = await (library, schedule, peopleRead)
+        if current == attempt && failures.isEmpty && !Task.isCancelled { retriedRead = false }
+    }
+    private func read(_ key: String, _ current: UUID, _ force: Bool) async {
+        guard current == attempt, reading.contains(key) else { return }
+        defer { if current == attempt { reading.remove(key) } }
         do {
-            index = try await client.searchIndex(force: force)
-            try Task.checkCancellation()
-            if allowed.contains(.archive) || allowed.contains(.tree) {
-                if let people: IndexValue = try? await client.request("media/people/people.json", timeout: 8) {
-                    var libraries = index["libraries"]?.fields ?? [:]
-                    libraries["people"] = people["people"] ?? .array([])
-                    var root = index.fields; root["libraries"] = .object(libraries); index = .object(root)
-                }
+            let value: IndexValue
+            switch key {
+            case "calendar": value = try await client.request("api/calendar", timeout: 10)
+            case "people": value = try await client.request("media/people/people.json", timeout: 6)
+            default: value = try await client.searchIndex(force: force)
             }
-            if allowed.contains(.calendar) && [.home, .calendar, .archive, .households].contains(section) {
-                let response: IndexValue = try await client.request("api/calendar", timeout: 30)
-                events = FamilyCatalog.events(response)
+            guard !Task.isCancelled, current == attempt, !client.isClosed else { return }
+            failures[key] = nil
+            switch key {
+            case "calendar": events = FamilyCatalog.events(value)
+            case "people": peopleOverride = value["people"] ?? .array([])
+            default: index = value
             }
         } catch {
-            if case CompanionError.unauthorized = error { index = .object([:]); events = [] }
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            guard !Task.isCancelled, current == attempt else { return }
+            if case CompanionError.unauthorized = error {
+                index = .object([:]); events = []; peopleOverride = nil
+            }
+            if key == "people" && !ConnectionRecovery.isTransient(error) { failures[key] = nil; return }
+            failures[key] = error.localizedDescription
         }
     }
 }

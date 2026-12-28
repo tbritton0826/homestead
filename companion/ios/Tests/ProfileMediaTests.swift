@@ -1,6 +1,20 @@
 import XCTest
 @testable import HomesteadModels
 final class ProfileMediaTests: XCTestCase {
+    func testPhotoSwipeMovesOnePageOrStaysPut() {
+        XCTAssertNil(PhotoPaging.step(x: 20, y: 0))
+        XCTAssertNil(PhotoPaging.step(x: 70, y: 100))
+        XCTAssertEqual(PhotoPaging.step(x: -200, y: 8), 1)
+        XCTAssertEqual(PhotoPaging.step(x: 200, y: 8), -1)
+        XCTAssertNil(PhotoPaging.destination(current: 0, count: 412, step: -1))
+        XCTAssertNil(PhotoPaging.destination(current: 411, count: 412, step: 1))
+        XCTAssertNil(PhotoPaging.destination(current: 0, count: 1, step: 1))
+        for index in 0..<411 {
+            XCTAssertEqual(PhotoPaging.destination(current: index, count: 412, step: 1), index + 1)
+            XCTAssertEqual(PhotoPaging.destination(current: index + 1, count: 412, step: -1), index)
+        }
+    }
+
     func testProfileTabsKeepCategoriesAndArtworkSeparate() {
         let cases: [(String, Bool, ProfileMediaTab)] = [
             ("/media/profile/photos/one.jpg", false, .photos),
@@ -13,6 +27,13 @@ final class ProfileMediaTests: XCTestCase {
             ("/api/file?path=%2Fmnt%2Fprofile%2Fnudes%2Fone.jpg", false, .nudes),
             ("/media/profile/keepsakes/one.jpg", false, .keepsakes),
             ("/media/profile/ai/one.jpg", false, .ai),
+            ("/media/profile/keepsakes/Memories/test.heic", false, .keepsakes),
+            ("/media/profile/keepsakes/one.mov", true, .keepsakes),
+            ("/media/profile/scenes/one.mov", true, .scenes),
+            ("/media/profile/places/one.jpg", false, .places),
+            ("/media/profile/documents/one.jpg", false, .documents),
+            ("/media/profile/references/one.jpg", false, .references),
+            ("/media/profile/pedofile/one.jpg", false, .archive),
             ("/media/profile/imports/one.jpg", false, .other)
         ]
         for (path, video, expected) in cases {

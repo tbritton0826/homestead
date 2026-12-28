@@ -11,12 +11,12 @@ const nextVersion = fs.readFileSync(path.join(root, "src", "server", "next-versi
 const mirroredNextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 const entitlements = fs.readFileSync(path.join(root, "src", "server", "subscription-entitlements.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.65");
-assert.equal(lock.version, "0.6.8.65");
-assert.equal(lock.packages[""].version, "0.6.8.65");
+assert.equal(pkg.version, "0.6.8.66");
+assert.equal(lock.version, "0.6.8.66");
+assert.equal(lock.packages[""].version, "0.6.8.66");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.63-pass.cjs"));
-assert.match(nextVersion, /version: "0\.6\.8\.65"/);
-assert.match(mirroredNextVersion, /version: "0\.6\.8\.65"/);
+assert.match(nextVersion, /version: "0\.6\.8\.66"/);
+assert.match(mirroredNextVersion, /version: "0\.6\.8\.66"/);
 
 assert(server.includes('app.get("/api/integrations/seerr/status", handleSeerrStatus)'));
 assert(server.includes('app.get("/api/integrations/jellyseerr/status", handleSeerrStatus)'));
@@ -25,4 +25,4 @@ assert(server.includes('require("./src/server/subscription-entitlements.cjs")'))
 assert(entitlements.includes('concurrentStreams: 1'));
 assert(entitlements.includes('limits: { users: 1, concurrentStreams: 1 }'));
 
-console.log("Homestead 0.6.8.65 Free-preview entitlements and Jellyseerr connection compatibility checks passed.");
+console.log("Homestead 0.6.8.66 Free-preview entitlements and Jellyseerr connection compatibility checks passed.");

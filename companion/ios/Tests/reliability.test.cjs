@@ -52,7 +52,7 @@ test('Media library loading uses one root overlay and package includes executabl
     assert.ok(manifest.includes('"' + file + '"'), file);
   }
   const project = fs.readFileSync(path.join(root, 'Homestead.xcodeproj', 'project.pbxproj'), 'utf8');
-  assert.equal((project.match(/MARKETING_VERSION = 3\.21;/g) || []).length, 2);
+  assert.equal((project.match(/MARKETING_VERSION = 3\.23;/g) || []).length, 2);
   assert.ok(fs.existsSync(path.join(root, 'Tests', 'ReliabilityTests.swift')));
 });
 
@@ -72,4 +72,34 @@ test('collection details request the saved server order and expose an independen
   assert.doesNotMatch(view, /collection\.items\.enumerated\(\)/, 'the title grid must not masquerade as numbered watch order');
   assert.match(fs.readFileSync(path.join(root, 'Package.swift'), 'utf8'), /"CollectionWatchOrder.swift"/);
   assert.ok(fs.existsSync(path.join(root, 'Tests', 'CollectionWatchOrderTests.swift')));
+});
+
+test('v3.22 library revalidation is session scoped and route changes drain all read pools', () => {
+  const client = source('HomesteadClient.swift'), model = source('CompanionModel.swift');
+  assert.match(client, /indexValidator = nil;.*\r?\n\s*cachedIndex = nil/);
+  assert.match(client, /statusCode == 304, let validator, tag == validator, let cachedIndex/);
+  assert.match(client, /oldIndex\.finishTasksAndInvalidate\(\)/);
+  assert.match(client, /oldImages\.finishTasksAndInvalidate\(\)/);
+  assert.match(source('ConnectionMonitor.swift'), /pendingRoute\?\.cancel\(\)/);
+  assert.match(model, /if !mediaLoaded \|\| retryMediaOnRecovery/);
+});
+
+test('Family reads are independently visible, bounded and scoped to the recovering client', () => {
+  const family = source('FamilyLibraryView.swift'), model = source('CompanionModel.swift');
+  assert.match(family, /async let sessionRead:[\s\S]*async let configRead:[\s\S]*try await \(sessionRead, configRead\)/);
+  assert.match(family, /if section != \.calendar \{ reading.insert\("library"\)/);
+  assert.match(family, /async let library:[\s\S]*async let schedule:[\s\S]*await \(library, schedule, peopleRead\)/);
+  assert.doesNotMatch(family, /homesteadLoading\(busy, message: "Loading Family/);
+  assert.match(family, /seconds\(15\)[\s\S]*current == attempt[\s\S]*reading.removeAll/);
+  assert.match(family, /sender === client, busy[\s\S]*guard !retriedRead[\s\S]*restart\(automatic: true\)/);
+  assert.match(model, /let wasRecovering = [\s\S]*try await client.connectionSession\(\)[\s\S]*wasRecovering \|\| pendingReadRecovery/);
+});
+
+test('video compatibility uses the existing authorized file identity and sub-second progress skips the prompt', () => {
+  const viewer = source('NativeMediaViewer.swift');
+  assert.match(viewer, /PlaybackCatalog\.compatibilityURL/);
+  assert.match(viewer, /AVURLAssetHTTPCookiesKey: client\.familySessionCookies/);
+  assert.match(viewer, /retry\(active, client: client, compatibility: true\)/);
+  assert.match(source('MediaDetailModels.swift'), /resume\.isFinite && resume >= 1/);
+  assert.match(source('PlaybackModels.swift'), /ProfileMediaFile\.url\(path: file\.path, server: server, preview: false\)/);
 });

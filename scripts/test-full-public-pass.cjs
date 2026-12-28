@@ -8,7 +8,7 @@ const css = fs.readFileSync(path.join(root, "src", "App.css"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.6.8.65");
+assert.equal(pkg.version, "0.6.8.66");
 assert.match(server, /Referrer-Policy", "strict-origin-when-cross-origin"/);
 assert.match(app, /youtube-nocookie\.com\/embed/);
 assert.match(app, /referrerPolicy="strict-origin-when-cross-origin"/);

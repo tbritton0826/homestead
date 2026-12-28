@@ -35,6 +35,7 @@ final class ProfileMediaQueue {
         let video: Bool
         let preview: UIImage?
         var uploaded = false
+        var savedTo: String?
         var error: String?
     }
     var items: [Item] = []
@@ -42,6 +43,53 @@ final class ProfileMediaQueue {
     var uploading = false
     var message: String?
     var photoCategory = "photo"
+    var videoCategory = "video"
+    var choices: [ProfileDestination] = []
+    var usesDestinations = false
+    var loadingChoices = true
+    var choiceError: String?
+    var progress = ""
+    private var choiceRequest = UUID()
+    private var choiceLibrary = ""
+    var ready: Bool {
+        !loadingChoices && choiceError == nil && items.filter { !$0.uploaded }.allSatisfy { item in
+            choices.contains { $0.video == item.video && $0.id == (item.video ? videoCategory : photoCategory) }
+        }
+    }
+    func loadChoices(client: HomesteadClient, library: String, profileID: String) async {
+        guard !uploading else { return }
+        let request = UUID()
+        choiceRequest = request
+        loadingChoices = true; choiceError = nil
+        defer { if request == choiceRequest { loadingChoices = false } }
+        do {
+            let info: ProfilePlatform = try await client.request("api/platform")
+            let supported = info.platform.profileDestinationVersion == 2
+            var available = ProfileDestination.legacy
+            if supported {
+                let response: ProfileDestinationResponse = try await client.request("api/adult/profile-destinations", query: [
+                    URLQueryItem(name: "library", value: library), URLQueryItem(name: "profileId", value: profileID)])
+                guard response.ok, response.version == 2 else { throw CompanionError.message("Invalid destination list.") }
+                available = response.choices
+            }
+            guard request == choiceRequest, !Task.isCancelled else { return }
+            if choiceLibrary != library {
+                photoCategory = "photo"; videoCategory = "video"; photoFolder = ""
+            }
+            choiceLibrary = library
+            usesDestinations = supported
+            choices = available
+            if !choices.contains(where: { $0.id == photoCategory }) {
+                photoCategory = ""; photoFolder = ""
+            }
+            if !choices.contains(where: { $0.id == videoCategory }) {
+                videoCategory = library == "performers" && choices.contains(where: { $0.id == "scene" }) ? "scene" : ""
+            }
+        } catch {
+            guard request == choiceRequest, !Task.isCancelled else { return }
+            choices = []; choiceError = error.localizedDescription
+        }
+    }
     var photoFolder = ""
     var pending: Bool { items.contains { !$0.uploaded } }
 
@@ -80,7 +128,8 @@ final class ProfileMediaQueue {
         guard !preparing, !uploading else { return }
         preparing = true; message = nil
         defer { preparing = false }
-        for selection in selections {
+        for (offset, selection) in selections.enumerated() {
+            progress = "Preparing \(offset + 1) of \(selections.count)"
             do {
                 guard let picked = try await selection.loadTransferable(type: PickedProfileMedia.self) else {
                     throw CompanionError.message("This item could not be read from Photos.")
@@ -127,21 +176,31 @@ final class ProfileMediaQueue {
         }
     }
 
+    func destinationLabel(video: Bool) -> String {
+        let type = video ? videoCategory : photoCategory
+        guard let destination = choices.first(where: { $0.id == type && $0.video == video }) else { return "Choose library" }
+        return destination.title + (video || photoFolder.isEmpty ? "" : " / " + photoFolder)
+    }
+
     func upload(client: HomesteadClient, target: ProfileUploadTarget) async {
         guard !uploading, !preparing else { return }
-        uploading = true; message = nil
+        guard ready, choiceLibrary == target.library else { message = "Check your media destinations."; return }
+        uploading = true; message = nil; progress = "Checking access…"
         defer { uploading = false }
         do {
             let session: IndexValue = try await client.request("api/auth/session")
             guard ["owner", "admin"].contains(session["user"]?["role"]?.text ?? "") else {
                 throw CompanionError.message("Administrator access is required to upload profile media.")
             }
-            for index in items.indices where !items[index].uploaded {
+            let pendingIndices = items.indices.filter { !items[$0].uploaded }
+            for (position, index) in pendingIndices.enumerated() {
                 do {
                     try Task.checkCancellation()
                     let item = items[index]
-                    try await client.uploadProfileMedia(file: item.file.url, name: item.name, mime: item.mime, target: target, type: item.video ? "video" : photoCategory,
-                                                        destinationFolder: item.video ? "" : photoFolder)
+                    progress = "Uploading \(position + 1) of \(pendingIndices.count)"
+                    try await client.uploadProfileMedia(file: item.file.url, name: item.name, mime: item.mime, target: target, type: item.video ? videoCategory : photoCategory,
+                                                        destinationFolder: item.video ? "" : photoFolder, useDestinations: usesDestinations)
+                    items[index].savedTo = destinationLabel(video: item.video)
                     items[index].uploaded = true; items[index].error = nil
                 } catch {
                     items[index].error = error.localizedDescription + " Check the profile before retrying if the connection was interrupted."
@@ -154,36 +213,79 @@ final class ProfileMediaQueue {
 
 struct ProfileMediaPicker: View {
     @Bindable var queue: ProfileMediaQueue
+    let client: HomesteadClient
+    let library: String
+    var profileID = ""
     @State private var selections: [PhotosPickerItem] = []
+    @State private var retry = 0
+    private var locked: Bool { queue.preparing || queue.uploading }
+    private var photos: [ProfileDestination] { queue.choices.filter { !$0.video } }
+    private var videos: [ProfileDestination] { queue.choices.filter { $0.video } }
     var body: some View {
         Section("Device media") {
             PhotosPicker(selection: $selections, maxSelectionCount: 20, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                 Label("Choose photos and videos", systemImage: "photo.on.rectangle.angled")
             }.disabled(queue.preparing || queue.uploading)
-            Picker("Photo tab", selection: $queue.photoCategory) {
-                Text("Photos").tag("photo")
-                Text("Nudes").tag("nude")
-                Text("Artwork").tag("artwork")
-                Text("References").tag("reference")
-            }.disabled(queue.uploading).onChange(of: queue.photoCategory) { _, _ in queue.photoFolder = "" }
+            .task(id: "\(library):\(profileID):\(retry)") {
+                await queue.loadChoices(client: client, library: library, profileID: profileID)
+            }
+            .onChange(of: selections) { _, selected in
+                guard !selected.isEmpty else { return }
+                Task { await queue.add(selected); selections = [] }
+            }
+            if locked {
+                HStack(spacing: 12) {
+                    ProgressView().controlSize(.small)
+                    Text(queue.progress).font(.subheadline).monospacedDigit()
+                }.accessibilityElement(children: .combine)
+            }
+        }
+        Section("Save to") {
+            if queue.loadingChoices { ProgressView("Checking libraries…") }
+            else if let error = queue.choiceError {
+                Text(error).font(.footnote).foregroundStyle(.orange)
+                Button("Try again") { retry += 1 }
+            } else {
+                if !photos.isEmpty && (queue.items.isEmpty || queue.items.contains(where: { !$0.video })) {
+                    Picker("Photos", selection: $queue.photoCategory) {
+                        if queue.photoCategory.isEmpty { Text("Choose library").tag("") }
+                        ForEach(photos) { Text($0.title).tag($0.id) }
+                    }.onChange(of: queue.photoCategory) { _, _ in queue.photoFolder = "" }
+                }
+                if !videos.isEmpty && queue.items.contains(where: { $0.video }) {
+                    Picker("Videos", selection: $queue.videoCategory) {
+                        if queue.videoCategory.isEmpty { Text("Choose library").tag("") }
+                        ForEach(videos) { Text($0.title).tag($0.id) }
+                    }
+                }
+                if !queue.usesDestinations { Text("Update the server for additional profile libraries.").font(.footnote) }
+                if !queue.ready { Text("Choose an available library for each media type or remove unsupported files.").font(.footnote).foregroundStyle(.orange) }
+            }
+        }.disabled(locked)
+        Section(queue.items.isEmpty ? "" : "Selected · \(queue.items.count)") {
             ForEach(queue.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         if let preview = item.preview { Image(uiImage: preview).resizable().scaledToFit().frame(width: 44, height: 44) }
-                        Label(item.video ? "Video" : "Photo", systemImage: item.video ? "video" : "photo")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.video ? "Video" : "Photo").font(.subheadline.weight(.medium))
+                            Text(item.savedTo ?? queue.destinationLabel(video: item.video))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                         Spacer()
                         if item.uploaded { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                        else { Button("Remove") { queue.items.removeAll { $0.id == item.id } }.disabled(queue.uploading || queue.preparing) }
+                        else {
+                            Button(role: .destructive) { queue.items.removeAll { $0.id == item.id } } label: {
+                                Image(systemName: "minus.circle").frame(width: 44, height: 44)
+                            }.buttonStyle(.borderless).accessibilityLabel("Remove from selection").disabled(locked)
+                        }
                     }
                     if let error = item.error { Text(error).font(.caption).foregroundStyle(.orange) }
                 }
             }
             if let message = queue.message { Text(message).font(.footnote) }
-        }.onChange(of: selections) { _, selected in
-            guard !selected.isEmpty else { return }
-            Task { await queue.add(selected); selections = [] }
         }
-        .homesteadLoading(queue.preparing || queue.uploading, message: queue.uploading ? "Uploading media…" : "Preparing selected media…")
+
     }
 }
 
@@ -196,10 +298,12 @@ struct AddProfileMediaView: View {
         NavigationStack {
             Form {
                 Text(target.name).font(.headline)
-                ProfileMediaPicker(queue: queue)
+                ProfileMediaPicker(queue: queue, client: client, library: target.library, profileID: target.id)
                 ProfileFolderControl(queue: queue, target: target, client: client)
-                Button("Upload to profile") { Task { await queue.upload(client: client, target: target) } }
-                    .disabled(!queue.pending || queue.preparing || queue.uploading)
+                Button { Task { await queue.upload(client: client, target: target) } } label: {
+                    Label("Upload to profile", systemImage: "arrow.up.circle.fill").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                    .disabled(!queue.pending || !queue.ready || queue.preparing || queue.uploading)
             }.homesteadCanvas().navigationTitle("Add media").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(queue.preparing || queue.uploading) } }
                 .interactiveDismissDisabled(queue.preparing || queue.uploading)

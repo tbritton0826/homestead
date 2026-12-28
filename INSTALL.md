@@ -31,7 +31,7 @@ docker compose -f docker-compose.yml -f docker-compose.media.yml up -d
 ```
 
 The default image is `ghcr.io/tbritton0826/homestead:latest`. Set
-`HOMESTEAD_TAG=0.6.8.65` in `.env` to pin this release instead of following
+`HOMESTEAD_TAG=0.6.8.66` in `.env` to pin this release instead of following
 `latest`.
 
 ### Build locally from source

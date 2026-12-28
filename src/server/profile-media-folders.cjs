@@ -30,10 +30,10 @@ function createProfileFolderService({ findProfile, roots, typeFolders }) {
     return real;
   }
   function directory(profile, type, relative = '', create = false) {
-    if (!['photo', 'photos', 'gallery', 'nude', 'nudes', 'adultSet', 'artwork', 'reference'].includes(type)) throw failure('This media category does not support photo folders.');
+    if (!['photo', 'photos', 'gallery', 'nude', 'nudes', 'adultSet', 'artwork', 'reference', 'private', 'keepsakes', 'places', 'documents', 'ai', 'sexPhoto', 'video', 'scene', 'aiVideo', 'sexVideo', 'keepsakeVideo'].includes(type)) throw failure('This media category does not support photo folders.');
     const base = typeFolders[type];
     if (!base) throw failure('Unsupported photo category.');
-    const parts = [segment(base), ...relativeParts(relative)];
+    const parts = [...relativeParts(base), ...relativeParts(relative)];
     const root = fs.realpathSync(profile);
     if (root !== path.resolve(profile) || fs.lstatSync(profile).isSymbolicLink()) throw failure('Profile folder changed; refresh before continuing.', 403);
     let current = root;
@@ -82,12 +82,13 @@ function canEditProfileFolder(access, config, library, profileId) {
   return access.adultSublibraryAccess?.[key] === true;
 }
 
-function registerProfileFolderRoutes(app, { service, requireAdmin, requireAdult, canEditProfile = () => false }) {
+function registerProfileFolderRoutes(app, { service, requireAdmin, requireAdult, canEditProfile = () => false, allowType = () => true }) {
   function handler(create) {
     return (req, res) => {
       try {
         const values = create ? req.body || {} : req.query || {};
         if (!canEditProfile(req, values.library, values.profileId)) throw failure('This profile is read-only for your account.', 403);
+        if (!allowType(values.library, values.type || 'photo')) throw failure('Destination not available.', 403);
         const profile = service.resolveProfile(values.library, values.profileId);
         res.setHeader('Cache-Control', 'no-store');
         res.json(create ? service.create(profile, values.type || 'photo', values.parent || '', values.name) :

@@ -6,6 +6,7 @@ import ImageIO
 @MainActor final class PlaybackSession: ObservableObject {
     @Published var player: AVPlayer?
     @Published var error: String?
+    @Published private(set) var compatible = false
     @Published var syncMessage: String?
     @Published var resumeAt: Double = 0
     private var client: HomesteadClient?
@@ -34,9 +35,10 @@ import ImageIO
     // That disappearance is not the user closing this playback session.
     var presentingFullscreen = false
 
-    func open(_ file: ProfileMediaFile, client: HomesteadClient) async {
+    func open(_ file: ProfileMediaFile, client: HomesteadClient, compatibility: Bool = false) async {
         guard player == nil, !stopped, !opening else { return }
         let generation = UUID(); openGeneration = generation
+        compatible = compatibility
         opening = true; error = nil; syncMessage = nil; position = 0; duration = 0
         openingDeadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(35)) } catch { return }
@@ -56,9 +58,22 @@ import ImageIO
             } catch { if generation == openGeneration { syncMessage = "Resume history could not be checked. Playback can still start; check your server connection to restore sync." } }
             guard generation == openGeneration, !stopped else { return }
             try Task.checkCancellation()
-            let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: client.familySessionCookies])
+            let stream = PlaybackCatalog.compatibilityURL(for: file, server: client.baseURL)
+            let options = [AVURLAssetHTTPCookiesKey: client.familySessionCookies]
+            var asset = AVURLAsset(url: compatibility ? (stream ?? url) : url, options: options)
             openingAsset = asset
-            guard try await asset.load(.isPlayable) else { throw CompanionError.message("This file needs a compatible format or server transcoding.") }
+            if !(try await asset.load(.isPlayable)) {
+                guard !compatibility, let stream, generation == openGeneration, !stopped, !client.isClosed, error == nil else {
+                    throw CompanionError.message("The player could not open this format.")
+                }
+                try Task.checkCancellation()
+                compatible = true
+                asset = AVURLAsset(url: stream, options: options)
+                openingAsset = asset
+                guard try await asset.load(.isPlayable) else {
+                    throw CompanionError.message("The server could not prepare this video.")
+                }
+            }
             let loadedDuration = try await asset.load(.duration).seconds
             try Task.checkCancellation()
             guard generation == openGeneration, !stopped, !client.isClosed, error == nil else { return }
@@ -84,7 +99,7 @@ import ImageIO
             status = item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] value in
                 guard self?.openGeneration == generation else { return }
                 if value != .unknown { self?.readyDeadline?.cancel() }
-                if value == .failed { self?.error = "Playback failed. Check the server connection and file codec; this pass uses direct playback." }
+                if value == .failed { self?.error = "Playback stopped. Check the connection or try another playback mode." }
             }
             ended = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item).receive(on: RunLoop.main).sink { [weak self] _ in if self?.openGeneration == generation { self?.save(completed: true) } }
             clockObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
@@ -100,9 +115,9 @@ import ImageIO
             if !PlaybackPresentation.needsChoice(resume: resumeAt) { play(resume: false) }
         } catch { if generation == openGeneration && !Task.isCancelled && !stopped { self.error = error.localizedDescription } }
     }
-    func retry(_ file: ProfileMediaFile, client: HomesteadClient) async {
+    func retry(_ file: ProfileMediaFile, client: HomesteadClient, compatibility: Bool = false) async {
         stop(); stopped = false; started = false; resumeAt = 0; error = nil
-        await open(file, client: client)
+        await open(file, client: client, compatibility: compatibility)
     }
     func play(resume: Bool) {
         guard let player, !stopped, error == nil else { return }
@@ -230,7 +245,11 @@ struct NativeMediaViewer: View {
         var seen = Set<String>()
         return (files + [initial]).filter { !$0.playable && seen.insert($0.id).inserted }
     }
-    private var photoIndex: Int { photos.firstIndex { $0.id == selected } ?? 0 }
+    private func movePhoto(_ step: Int, in album: [ProfileMediaFile]) {
+        guard let current = album.firstIndex(where: { $0.id == selected }),
+              let next = PhotoPaging.destination(current: current, count: album.count, step: step) else { return }
+        selected = album[next].id
+    }
     init(initial: ProfileMediaFile, files: [ProfileMediaFile], client: HomesteadClient, readAlongFiles: [ProfileMediaFile] = [], startReadAlong: Bool = false, mediaTitle: String? = nil, artwork: String? = nil) {
         self.initial = initial; self.files = files; self.client = client
         self.mediaTitle = mediaTitle; self.artwork = artwork
@@ -257,16 +276,26 @@ struct NativeMediaViewer: View {
                 playableContent
             } else {
                 GeometryReader { viewport in
-                TabView(selection: $selected) {
-                    ForEach(photos) { file in
+                let photos = self.photos
+                let photoIndex = photos.firstIndex { $0.id == selected } ?? 0
+                let window = photos[max(0, photoIndex - 1)..<min(photos.count, photoIndex + 2)]
+                ZStack {
+                    ForEach(window) { file in
+                        let current = file.id == photos[photoIndex].id
                         FullscreenPhoto(path: file.path, client: client,
-                                        active: abs((photos.firstIndex { $0.id == file.id } ?? 0) - photoIndex) <= 1,
-                                        selected: selected == file.id,
-                                        toggleControls: { photoControlsVisible.toggle() })
+                                        selected: current,
+                                        toggleControls: { photoControlsVisible.toggle() },
+                                        move: { step in
+                                            guard selected == file.id else { return }
+                                            movePhoto(step, in: photos)
+                                        })
                             .frame(width: viewport.size.width, height: viewport.size.height)
-                            .clipped().tag(file.id)
+                            .clipped()
+                            .opacity(current ? 1 : 0)
+                            .allowsHitTesting(current)
+                            .accessibilityHidden(!current)
                     }
-                }.tabViewStyle(.page(indexDisplayMode: .never))
+                }.transaction { $0.animation = nil }
                     .frame(width: viewport.size.width, height: viewport.size.height)
                     .clipped()
                     .overlay(alignment: .top) {
@@ -286,11 +315,11 @@ struct NativeMediaViewer: View {
                     .overlay(alignment: .bottom) {
                         if photoControlsVisible {
                             HStack {
-                                Button { selected = photos[photoIndex - 1].id } label: {
+                                Button { movePhoto(-1, in: photos) } label: {
                                     Image(systemName: "chevron.left").frame(width: 44, height: 44)
                                 }.disabled(photoIndex == 0).accessibilityLabel("Previous photo")
                                 Text("\(photoIndex + 1) of \(photos.count)").monospacedDigit()
-                                Button { selected = photos[photoIndex + 1].id } label: {
+                                Button { movePhoto(1, in: photos) } label: {
                                     Image(systemName: "chevron.right").frame(width: 44, height: 44)
                                 }.disabled(photoIndex == photos.count - 1).accessibilityLabel("Next photo")
                             }.padding(.horizontal).background(.black.opacity(0.65), in: Capsule()).padding(.bottom, 12)
@@ -310,6 +339,15 @@ struct NativeMediaViewer: View {
         if let error = playback.error {
             VStack {
                 ContentUnavailableView("Unable to play", systemImage: "play.slash", description: Text(error))
+                if PlaybackCatalog.compatibilityURL(for: active, server: client.baseURL) != nil {
+                    if playback.compatible {
+                        Text("Server playback requires Homestead 0.6.8.66 or later with FFmpeg.")
+                            .font(.footnote).multilineTextAlignment(.center).padding(.horizontal)
+                    }
+                    Button("Play with server compatibility") {
+                        Task { await playback.retry(active, client: client, compatibility: true) }
+                    }.buttonStyle(.borderedProminent)
+                }
                 Button("Retry") { Task { await playback.retry(active, client: client) } }
             }
         } else {
@@ -320,7 +358,7 @@ struct NativeMediaViewer: View {
                     } else {
                         SystemPlayer(player: player, session: playback).disabled(!playback.started)
                     }
-                } else { Spacer(); HomesteadLoadingCard(message: "Opening media…"); Spacer() }
+                } else { Spacer(); HomesteadLoadingCard(message: playback.compatible ? "Preparing compatible video…" : "Opening media…"); Spacer() }
                 if let message = playback.syncMessage { Text(message).font(.caption).foregroundStyle(.secondary).padding(.horizontal) }
             }.overlay {
                 if !playback.started && PlaybackPresentation.needsChoice(resume: playback.resumeAt) && playback.player != nil {
@@ -353,15 +391,15 @@ struct NativeMediaViewer: View {
 private struct FullscreenPhoto: View {
     let path: String
     let client: HomesteadClient
-    let active: Bool
     let selected: Bool
     let toggleControls: () -> Void
+    let move: (Int) -> Void
     @State private var image: UIImage?
     @State private var error: String?
     @State private var attempt = 0
     var body: some View {
         Group {
-            if let image { ZoomPhoto(image: image, selected: selected, toggleControls: toggleControls) }
+            if let image { ZoomPhoto(image: image, selected: selected, toggleControls: toggleControls, move: move) }
             else if let error {
                 VStack { Text(error); Button("Retry") { attempt += 1 }; Button("Show controls", action: toggleControls) }
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -370,8 +408,13 @@ private struct FullscreenPhoto: View {
                 HomesteadLoadingCard(message: "Loading photo…").frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle()).onTapGesture(perform: toggleControls)
             }
-        }.task(id: "\(active)-\(attempt)") {
-            guard active, image == nil else { return }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 15).onEnded { value in
+            let delta = value.translation
+            if let step = PhotoPaging.step(x: delta.width, y: delta.height) { move(step) }
+        }, including: image == nil ? .all : .subviews)
+        .task(id: attempt) {
+            guard image == nil else { return }
             error = nil
             do {
                 let data = try await client.profileImage(path, preview: false)
@@ -380,7 +423,7 @@ private struct FullscreenPhoto: View {
                 try Task.checkCancellation()
                 image = UIImage(cgImage: thumbnail)
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }.onChange(of: active) { _, value in if !value { image = nil } }
+        }
     }
 }
 
@@ -388,6 +431,7 @@ private struct ZoomPhoto: UIViewRepresentable {
     let image: UIImage
     let selected: Bool
     let toggleControls: () -> Void
+    let move: (Int) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> PhotoScrollView {
         let scroll = PhotoScrollView()
@@ -400,6 +444,10 @@ private struct ZoomPhoto: UIViewRepresentable {
         scroll.clipsToBounds = true
         scroll.panGestureRecognizer.isEnabled = false
         scroll.delegate = context.coordinator
+        let page = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.page(_:)))
+        page.maximumNumberOfTouches = 1
+        page.delegate = context.coordinator
+        scroll.addGestureRecognizer(page)
         let view = scroll.imageView
         view.contentMode = .scaleAspectFit
         scroll.addSubview(view)
@@ -412,10 +460,22 @@ private struct ZoomPhoto: UIViewRepresentable {
     }
     func updateUIView(_ scroll: PhotoScrollView, context: Context) {
         context.coordinator.toggleControls = toggleControls
+        context.coordinator.move = move
         scroll.display(image)
         if !selected { scroll.resetToFit() }
     }
-    final class Coordinator: NSObject, UIScrollViewDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+        var move: ((Int) -> Void)?
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let scroll = gesture.view as? PhotoScrollView else { return false }
+            return scroll.zoomScale <= 1.01 && !scroll.isZooming
+        }
+        @objc func page(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended, let scroll = gesture.view as? PhotoScrollView,
+                  !scroll.isZooming, scroll.zoomScale <= 1.01 else { return }
+            let delta = gesture.translation(in: scroll)
+            if let step = PhotoPaging.step(x: delta.x, y: delta.y) { move?(step) }
+        }
         var toggleControls: (() -> Void)?
         @objc func singleTap() { toggleControls?() }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { (scrollView as? PhotoScrollView)?.imageView }

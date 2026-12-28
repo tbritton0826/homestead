@@ -24,10 +24,10 @@ struct AdultProfileWizard: View {
             Form {
                 if let message { Text(message) }
                 if completed, let createdTarget {
-                    ProfileMediaPicker(queue: media)
+                    ProfileMediaPicker(queue: media, client: client, library: createdTarget.library, profileID: createdTarget.id)
                     ProfileFolderControl(queue: media, target: createdTarget, client: client)
                     Button("Upload remaining media") { Task { await media.upload(client: client, target: createdTarget) } }
-                        .disabled(!media.pending || media.preparing || media.uploading)
+                        .disabled(!media.pending || !media.ready || media.preparing || media.uploading)
                 }
                 if !allowed.isEmpty && !completed {
                     if step == 0 {
@@ -38,7 +38,7 @@ struct AdultProfileWizard: View {
                             TextField("Description", text: $description, axis: .vertical)
                         }
                     } else if step == 1 {
-                        ProfileMediaPicker(queue: media)
+                        ProfileMediaPicker(queue: media, client: client, library: section.rawValue)
                         Section("Sources (optional)") {
                             TextField("Source URLs — one per line", text: $sourceURLs, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
                             if section != .personal {
@@ -60,11 +60,13 @@ struct AdultProfileWizard: View {
                             Text(candidate == nil ? "Manual profile" : "Selected provider metadata will be included.")
                             if !sourceURLs.isEmpty { Text(sourceURLs) }
                             LabeledContent("Device files", value: String(media.items.count))
+                            if media.items.contains(where: { !$0.video }) { LabeledContent("Photos", value: ProfileFolderPath.title(for: media.photoCategory)) }
+                            if media.items.contains(where: { $0.video }) { LabeledContent("Videos", value: ProfileFolderPath.title(for: media.videoCategory)) }
                         }
                         Button("Create profile") { Task { await create() } }.disabled(busy || attempted || media.preparing)
                     }
-                    if step < 2 { Button("Continue") { message = nil; step += 1 }.disabled(busy || media.preparing || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
-                    if step > 0 { Button("Back") { step -= 1 }.disabled(busy || attempted) }
+                    if step < 2 { Button("Continue") { message = nil; step += 1 }.disabled(busy || media.preparing || (step == 1 && media.pending && !media.ready) || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                    if step > 0 { Button("Back") { step -= 1 }.disabled(busy || attempted || media.preparing) }
                 }
             }.disabled(busy)
                 .navigationTitle("Add Adult profile").navigationBarTitleDisplayMode(.inline)
