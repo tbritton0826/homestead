@@ -11,9 +11,9 @@ const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const sources = require(path.join(root, "scripts", "metadata", "adult-sources.cjs"));
 const { validatedAdultHeight } = require(path.join(root, "scripts", "metadata", "fetch-adult-metadata.cjs"));
 
-assert.equal(pkg.version, "0.6.8.66");
-assert.equal(lock.version, "0.6.8.66");
-assert.equal(lock.packages[""].version, "0.6.8.66");
+assert.equal(pkg.version, "0.6.8.67");
+assert.equal(lock.version, "0.6.8.67");
+assert.equal(lock.packages[""].version, "0.6.8.67");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.60-pass.cjs"));
 
 assert.equal(validatedAdultHeight("5 ft 7 in"), "5 ft 7 in");

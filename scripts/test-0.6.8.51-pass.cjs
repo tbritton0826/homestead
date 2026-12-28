@@ -11,10 +11,10 @@ const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const nextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.66");
-assert.equal(lock.version, "0.6.8.66");
-assert.equal(lock.packages[""].version, "0.6.8.66");
-assert.match(nextVersion, /version: "0\.6\.8\.66"/);
+assert.equal(pkg.version, "0.6.8.67");
+assert.equal(lock.version, "0.6.8.67");
+assert.equal(lock.packages[""].version, "0.6.8.67");
+assert.match(nextVersion, /version: "0\.6\.8\.67"/);
 
 assert.match(app, /calendar: \[\s*"Add Event",\s*"Upload Schedule",(?:\s*"Add Bill",)?\s*"Online Schedules",\s*\]/);
 assert.match(app, /normalizedOption\.includes\("online"\) \? "online-schedules"/);

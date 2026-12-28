@@ -12,13 +12,13 @@ const workflow = read(".github", "workflows", "docker-publish.yml");
 const profile = read("community-apps-repository", "ca_profile.xml");
 const template = read("community-apps-repository", "templates", "homestead.xml");
 
-assert.equal(pkg.version, "0.6.8.66");
-assert.match(dockerfile, /ARG HOMESTEAD_VERSION=0\.6\.8\.66/);
+assert.equal(pkg.version, "0.6.8.67");
+assert.match(dockerfile, /ARG HOMESTEAD_VERSION=0\.6\.8\.67/);
 assert.match(dockerfile, /HOMESTEAD_DATA_DIR=\/app\/data/);
 assert.match(dockerfile, /npm prune --omit=dev/);
 assert.match(compose, /ghcr\.io\/tbritton0826\/homestead/);
 assert.doesNotMatch(compose, /^\s*build:/m, "Default Compose install must pull instead of build.");
-assert.match(buildCompose, /HOMESTEAD_VERSION:\s*"0\.6\.8\.66"/);
+assert.match(buildCompose, /HOMESTEAD_VERSION:\s*"0\.6\.8\.67"/);
 assert.match(workflow, /packages:\s*write/);
 assert.match(workflow, /platforms:\s*linux\/amd64/);
 assert.match(profile, /<CommunityApplications>/);
