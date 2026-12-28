@@ -106,3 +106,47 @@ test('Failed Seerr responses are retried, not cached as successful discovery', a
   await reader.json('discover/tv', 300000);
   assert.equal(calls, 2);
 });
+
+test('index revalidation skips unchanged bytes and respects permission and metadata changes', async t => {
+  const { createIndexReader } = await helpers;
+  const app = express();
+  let books = { title: 'First', padding: 'x'.repeat(3000) };
+  let clock = 0;
+  app.get('/index', (req, res) => sendIndexJson(req, res, { books, liveProfilesAt: ++clock }));
+  const server = app.listen(0, '127.0.0.1');
+  await require('node:events').once(server, 'listening');
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port + '/index';
+  const codes = [];
+  const read = createIndexReader(async (_, options) => {
+    const response = await fetch(url, options);
+    codes.push(response.status);
+    assert.match(response.headers.get('cache-control'), /private, no-store/);
+    if (response.status === 304) assert.equal((await response.arrayBuffer()).byteLength, 0);
+    return response;
+  });
+  const first = await read();
+  assert.equal(first.books.title, 'First');
+  assert.equal(await read(), first);
+  books = { title: 'Edited' };
+  assert.equal((await read()).books.title, 'Edited');
+  books = {};
+  assert.deepEqual((await read()).books, {});
+  assert.deepEqual(codes, [200, 304, 200, 200]);
+  assert.equal((await (await fetch(url)).json()).liveProfilesAt, 5);
+});
+
+test('failed revalidation never serves a stale library and resets the validator', async () => {
+  const { createIndexReader } = await helpers;
+  const requests = [];
+  const read = createIndexReader(async (_, { headers }) => {
+    requests.push(headers);
+    if (requests.length === 2) return new Response(null, { status: 401 });
+    return Response.json({ books: [] }, { headers: { ETag: 'W/"hs1-test"' } });
+  });
+  await read();
+  assert.equal(await read(), null);
+  await read();
+  assert.equal(requests[1]['If-None-Match'], 'W/"hs1-test"');
+  assert.equal(requests[2]['If-None-Match'], undefined);
+});
