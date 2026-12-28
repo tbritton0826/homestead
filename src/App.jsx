@@ -40,7 +40,7 @@ import BookMetadataMatchModal from "./components/BookMetadataMatchModal.jsx";
 import BookSeriesAppearanceEditor from "./components/BookSeriesAppearanceEditor.jsx";
 import ArtworkPicker from "./components/ArtworkPicker.jsx";
 import TransferQueue from "./components/TransferQueue.jsx";
-import { createHomeMusicLookup, createSharedIndexLoader } from "./utils/home-media.js";
+import { createHomeMusicLookup, createIndexReader, createSharedIndexLoader } from "./utils/home-media.js";
 import useLibraryScrollReset from "./hooks/useLibraryScrollReset.js";
 import useDialogFocus from "./hooks/useDialogFocus.js";
 import "./PublicQa.css";
@@ -46415,7 +46415,7 @@ function HomesteadApp({ sessionUser, onLogout }) {
   const [dashboardOpen, setDashboardOpen] = useState(null);
   const [requestedMediaToolPage, setRequestedMediaToolPage] = useState(null);
   const [mediaIndex, setMediaIndex] = useState(null);
-  const loadMediaIndex = useMemo(() => createSharedIndexLoader(() => fetchJsonIfExists("/data/media-index.json")), []);
+  const loadMediaIndex = useMemo(() => createSharedIndexLoader(createIndexReader()), [sessionUser?.id, sessionUser?.role]);
   const [metadataMatchesVersion, setMetadataMatchesVersion] = useState(0);
   const [metadataMatchesLoading, setMetadataMatchesLoading] = useState(true);
   const [metadataMatchesError, setMetadataMatchesError] = useState("");

@@ -73,3 +73,27 @@ export function createSharedIndexLoader(load) {
     return current;
   };
 }
+
+// One closure per signed-in app. Always revalidate forced refreshes on the server.
+export function createIndexReader(fetcher = fetch) {
+  let prior = null;
+  let sequence = 0;
+  return async () => {
+    const id = ++sequence;
+    const snapshot = prior;
+    const headers = { 'X-Homestead-Index': '1' };
+    if (snapshot) headers['If-None-Match'] = snapshot.tag;
+    try {
+      const response = await fetcher('/data/media-index.json', { headers, cache: 'no-store' });
+      const tag = response.headers.get('etag');
+      if (response.status === 304 && snapshot && tag === snapshot.tag) return snapshot.data;
+      if (!response.ok) throw new Error('Index unavailable');
+      const data = await response.json();
+      if (id === sequence) prior = tag?.startsWith('W/"hs1-') ? { tag, data } : null;
+      return data;
+    } catch {
+      if (id === sequence) prior = null;
+      return null;
+    }
+  };
+}
