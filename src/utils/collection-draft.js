@@ -64,3 +64,17 @@ export function matchImportedRows(order, catalog) {
     return match && library === 'tv' ? seasonRows(match) : [{ ...base, unit: library === 'tv' ? 'series' : 'title' }];
   }).flat();
 }
+
+export function appendSuggestedRows(rows, suggestions, catalog) {
+  if (!suggestions?.length) return rows;
+  const seen = new Set(rows.map(memberKey));
+  const available = new Map(catalog.map(item => [memberKey(item), item]));
+  const result = [...rows];
+  for (const reference of suggestions) {
+    const key = memberKey(reference);
+    if (seen.has(key) || !available.has(key)) continue;
+    seen.add(key);
+    result.push(...seasonRows(available.get(key)));
+  }
+  return result;
+}

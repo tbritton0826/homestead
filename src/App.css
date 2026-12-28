@@ -23764,14 +23764,14 @@ body {
 
 .shared-collection-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 14px;
   padding: 4px 0 28px;
 }
 
 .shared-collection-card {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
   min-height: 132px;
@@ -23832,6 +23832,8 @@ body {
 
 .shared-collection-meta {
   display: flex;
+  width: 100%;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: auto;

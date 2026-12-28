@@ -250,8 +250,19 @@ private struct MediaLoadingCard: View {
 struct MediaPoster: View {
     let item: MediaItem
     let client: HomesteadClient?
+    static func movieCaption(title: String, year: String) -> (title: String, year: String) {
+        guard let suffix = title.range(of: #"\s+\([0-9]{4}\)\s*$"#, options: .regularExpression),
+              suffix.lowerBound > title.startIndex else { return (title, year) }
+        let release = String(title[suffix].filter { $0.isNumber })
+        guard year.isEmpty || year == release else { return (title, year) }
+        return (String(title[..<suffix.lowerBound]), release)
+    }
+
     var body: some View {
-        PosterTile(title: item.title, subtitle: item.year.isEmpty ? item.category.title : item.year,
+        let caption = item.category == .movies
+            ? Self.movieCaption(title: item.title, year: item.year)
+            : (title: item.title, year: item.year)
+        PosterTile(title: caption.title, subtitle: caption.year.isEmpty ? item.category.title : caption.year,
                    path: item.poster, symbol: item.category.symbol, client: client)
     }
 }
