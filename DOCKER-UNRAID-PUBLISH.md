@@ -1,6 +1,6 @@
 # Docker and Unraid publication checklist
 
-Release: **0.6.8.67**
+Release: **0.6.8.68**
 Image: **ghcr.io/tbritton0826/homestead**
 
 ## 1. Publish the container image
@@ -16,7 +16,7 @@ Image: **ghcr.io/tbritton0826/homestead**
 5. Confirm both pulls work without signing in:
 
    ```sh
-   docker pull ghcr.io/tbritton0826/homestead:0.6.8.67
+   docker pull ghcr.io/tbritton0826/homestead:0.6.8.68
    docker pull ghcr.io/tbritton0826/homestead:latest
    ```
 

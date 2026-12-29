@@ -253,7 +253,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
     ),
     calendarKindVisibility: Object.fromEntries(Object.entries({ ...(existing.calendarKindVisibility || {}), ...(value.calendarKindVisibility || {}) }).filter(([kind]) => /^[a-z0-9-]{1,40}$/i.test(kind)).map(([kind, visible]) => [kind, visible !== false])),
     calendarHiddenSonarrShows: Object.fromEntries(Object.entries({ ...(existing.calendarHiddenSonarrShows || {}), ...(value.calendarHiddenSonarrShows || {}) }).filter(([title]) => String(title).trim().length > 0 && String(title).length <= 240).slice(0, 2000).map(([title, hidden]) => [String(title), hidden === true])),
-    calendarView: ["day", "week", "month", "year"].includes(value.calendarView) ? value.calendarView : (["day", "week", "month", "year"].includes(existing.calendarView) ? existing.calendarView : "week"),
+    calendarView: ["agenda", "day", "week", "month", "year"].includes(value.calendarView) ? value.calendarView : (["agenda", "day", "week", "month", "year"].includes(existing.calendarView) ? existing.calendarView : "agenda"),
     calendarPersonFilter: String(value.calendarPersonFilter ?? existing.calendarPersonFilter ?? "all").trim().slice(0, 120) || "all",
   });
 
@@ -262,7 +262,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
     const configuredOrigin = String(process.env.HOMESTEAD_PUBLIC_ORIGIN || setup.network?.publicOrigin || "").replace(/\/$/, "");
     const subscription = subscriptionService.status();
     res.json({ ok: true, platform: {
-      version: "0.6.8.67",
+      version: "0.6.8.68",
       profileDestinationVersion: 2,
       edition: subscription.tier,
       installationId: String(process.env.HOMESTEAD_INSTALLATION_ID || ""),

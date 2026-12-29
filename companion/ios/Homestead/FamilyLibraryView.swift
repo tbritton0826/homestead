@@ -121,7 +121,7 @@ private struct NativeFamilyPage: View {
     @State private var editingEvent: FamilyCalendarEvent?
     @State private var addingEvent = false
     @State private var calendarDate = Date()
-    @State private var calendarMode = "Day"
+    @State private var calendarMode = "Agenda"
     @State private var showTools = false
     @State private var hiddenSources = Set<String>()
     private var calendarPreferencesKey: String { AppearancePreferences.storageKey(server: client.baseURL.absoluteString, user: accountID) + ".calendar.sources" }
@@ -189,7 +189,7 @@ private struct NativeFamilyPage: View {
                     } else { NativeDocumentView(file: file, client: client) }
                 }
                 .sheet(item: $editingEvent) { NativeCalendarEditor(event: $0, client: client) { restart() } }
-                .sheet(isPresented: $addingEvent) { NativeCalendarEditor(event: nil, client: client) { restart() } }
+                .sheet(isPresented: $addingEvent) { NativeCalendarEditor(event: nil, client: client, selectedDate: calendarDate) { restart() } }
                 .sheet(isPresented: $showTools) { NativeCalendarTools(client: client, hiddenSources: $hiddenSources) { restart() } }
         }
         .task(id: attempt) { await load(attempt, force: forceRead) }
@@ -262,25 +262,11 @@ private struct NativeFamilyPage: View {
         }
     }
     private var calendar: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("Calendar").font(.largeTitle.bold()); Spacer(); Button { addingEvent = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }.accessibilityLabel("Add calendar event") }
-            Button("Sources & Schedule Import") { showTools = true }.buttonStyle(.bordered)
-            Picker("Calendar view", selection: $calendarMode) { Text("Day").tag("Day"); Text("Agenda").tag("Agenda") }.pickerStyle(.segmented)
-            if calendarMode == "Day" { DatePicker("Calendar date", selection: $calendarDate, displayedComponents: .date).datePickerStyle(.graphical) }
-            let selectedDay = Self.dateString(calendarDate)
-            let visibleEvents = events.filter { (calendarMode == "Agenda" || $0.date == selectedDay) && !hiddenSources.contains($0.row["sourceId"]?.text ?? "") }
-            ForEach(visibleEvents) { eventRow($0) }
-            if visibleEvents.isEmpty && !busy { empty("No calendar events", "calendar") }
-        }
+        FamilyPlannerView(events: events, busy: busy, hiddenSources: hiddenSources, date: $calendarDate, mode: $calendarMode,
+                          add: { addingEvent = true }, tools: { showTools = true }, open: { editingEvent = $0 })
     }
     private func eventRow(_ event: FamilyCalendarEvent) -> some View {
-        Button { editingEvent = event } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack { Text(event.title).font(.headline); Spacer(); Text(event.kind.capitalized).font(.caption) }
-                Text(event.date + " · " + (event.row["startTime"]?.text ?? String(event.start.dropFirst(11).prefix(5)))).font(.subheadline)
-                if !event.summary.isEmpty { Text(event.summary).font(.caption).foregroundStyle(.secondary) }
-            }.padding().frame(maxWidth: .infinity, alignment: .leading).homesteadPanel(radius: 16)
-        }.buttonStyle(.plain)
+        PlannerCard(event: event, now: Date(), compact: false) { editingEvent = event }
     }
     private func records(_ values: [FamilyRecord], symbol: String) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220))], alignment: .leading) {
@@ -436,5 +422,164 @@ struct NativeFamilyRecordDetails: View {
                     NativeDocumentView(file: file, client: client)
                 }
             }
+    }
+}
+
+private func plannerColor(_ name: String) -> Color {
+    let palette: [Color] = [.blue, .purple, .mint, .orange, .pink, .indigo, .green]
+    let hash = name.utf8.reduce(UInt32(0)) { ($0 &* 31) &+ UInt32($1) }
+    return palette[Int(hash) % palette.count]
+}
+
+private struct PlannerCard: View {
+    let event: FamilyCalendarEvent
+    let now: Date
+    let compact: Bool
+    let action: () -> Void
+    var body: some View {
+        let name = event.row["personName"]?.text ?? ""
+        let tint = plannerColor(name.isEmpty ? event.kind : name)
+        let active = event.active(at: now)
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Capsule().fill(tint).frame(width: 4)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        if active { Label("Now", systemImage: "clock.fill").foregroundStyle(tint) }
+                        else if compact, let start = event.startsAt { Text(start, style: .relative) }
+                        else if let start = event.startsAt { Text(start.formatted(.dateTime.month(.abbreviated).day())) }
+                        Spacer()
+                        Text(event.kind.capitalized).foregroundStyle(.secondary)
+                    }.font(.caption.bold())
+                    Text(event.title).font(.headline).lineLimit(compact ? 2 : nil)
+                    Text(event.timeRange).font(.subheadline.monospacedDigit())
+                    if !compact && !event.summary.isEmpty { Text(event.summary).font(.caption).foregroundStyle(.secondary) }
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(tint.opacity(active ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(tint.opacity(active ? 0.9 : 0.28)))
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct FamilyPlannerView: View {
+    let events: [FamilyCalendarEvent]
+    let busy: Bool
+    let hiddenSources: Set<String>
+    @Binding var date: Date
+    @Binding var mode: String
+    let add: () -> Void
+    let tools: () -> Void
+    let open: (FamilyCalendarEvent) -> Void
+    @State private var selectedPerson: String?
+    @State private var hiddenKinds = Set<String>()
+    private var visible: [FamilyCalendarEvent] {
+        events.filter { event in
+            !hiddenSources.contains(event.row["sourceId"]?.text ?? "") && !hiddenKinds.contains(event.kind)
+                && (selectedPerson == nil || event.row["personName"]?.text == selectedPerson || event.row["assignedDriver"]?.text == selectedPerson)
+        }
+    }
+    private var days: [Date] {
+        let cal = Calendar.current
+        let first = mode == "Week" ? cal.dateInterval(of: .weekOfYear, for: date)?.start ?? date : date
+        let count = mode == "Week" ? 7 : (mode == "Agenda" ? 14 : 1)
+        return (0..<count).compactMap { cal.date(byAdding: .day, value: $0, to: first) }
+    }
+    private func move(_ direction: Int) {
+        let component: Calendar.Component = mode == "Month" ? .month : .day
+        date = Calendar.current.date(byAdding: component, value: direction * days.count, to: date) ?? date
+    }
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Family calendar").font(.title2.bold())
+                Spacer()
+                Button(action: add) { Image(systemName: "plus").frame(width: 30, height: 30) }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.circle).accessibilityLabel("Add event")
+            }
+            Button("Sources & Schedule Import", action: tools).font(.subheadline)
+            Picker("Calendar view", selection: $mode) {
+                ForEach(["Agenda", "Day", "Week", "Month"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented)
+            HStack {
+                Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 32,height: 44) }.accessibilityLabel("Previous period")
+                DatePicker("Go to date", selection: $date, displayedComponents: .date).labelsHidden()
+                Spacer()
+                Button("Today") { date = Date() }
+                Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 32,height: 44) }.accessibilityLabel("Next period")
+            }
+            if mode == "Month" {
+                DatePicker("Calendar date", selection: $date, displayedComponents: .date).datePickerStyle(.graphical)
+            }
+        }
+    }
+    private func chip(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Circle().fill(plannerColor(name)).frame(width: 8, height: 8)
+                Text(name).font(.subheadline.weight(.medium))
+                if selected { Image(systemName: "checkmark").font(.caption) }
+            }.padding(.horizontal, 12).padding(.vertical, 9)
+                .background(plannerColor(name).opacity(selected ? 0.22 : 0.06), in: Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private var filters: some View {
+        let names = Set(events.flatMap { [$0.row["personName"]?.text, $0.row["assignedDriver"]?.text].compactMap { $0 } }.filter { !$0.isEmpty })
+        return VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    chip("Everyone", selected: selectedPerson == nil) { selectedPerson = nil }
+                    ForEach(names.sorted(), id: \.self) { name in
+                        chip(name, selected: selectedPerson == name) { selectedPerson = selectedPerson == name ? nil : name }
+                    }
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(Set(events.map(\.kind)).sorted(), id: \.self) { kind in
+                        chip(kind.capitalized, selected: !hiddenKinds.contains(kind)) {
+                            if hiddenKinds.contains(kind) { hiddenKinds.remove(kind) } else { hiddenKinds.insert(kind) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder private func agenda(now: Date) -> some View {
+        let rows = visible
+        let next = rows.filter { !$0.allDay && (($0.endsAt ?? $0.startsAt ?? .distantPast) > now) }.prefix(3)
+        if !next.isEmpty && mode == "Agenda" {
+            Text("Up next").font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(next) { event in
+                        PlannerCard(event: event, now: now, compact: true) { open(event) }.frame(width: 250)
+                    }
+                }
+            }
+        }
+        let dates = days.filter { day in mode == "Week" || rows.contains { $0.occurs(on: day) } }
+        if dates.isEmpty && !busy { Text("No matching events in this period.").foregroundStyle(.secondary) }
+        ForEach(dates, id: \.self) { day in
+            let items = rows.filter { $0.occurs(on: day) }
+            HStack {
+                Text(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())).font(.headline)
+                Spacer()
+                if Calendar.current.isDateInToday(day) { Text("Today").foregroundStyle(Color.accentColor) }
+                Text(String(items.count)).foregroundStyle(.secondary)
+            }
+            ForEach(items) { event in
+                PlannerCard(event: event, now: now, compact: false) { open(event) }
+            }
+        }
+    }
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            navigation
+            filters
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                VStack(alignment: .leading, spacing: 12) { agenda(now: context.date) }
+            }
+        }
     }
 }

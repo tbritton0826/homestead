@@ -3,6 +3,11 @@
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const MONTHS = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 };
 
+function weekdayInLine(line) {
+  const day = line.match(/\b(sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?)\b/i);
+  return day ? WEEKDAYS.indexOf(day[1].slice(0, 3).toLowerCase()) : -1;
+}
+
 function cleanToken(value = "") {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -12,8 +17,8 @@ function validDate(value = "") {
 }
 
 function addDays(dateText, amount) {
-  const date = new Date(`${dateText}T12:00:00`);
-  date.setDate(date.getDate() + amount);
+  const date = new Date(dateText + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + amount);
   return date.toISOString().slice(0, 10);
 }
 
@@ -62,11 +67,12 @@ function parseTime(hourText, minuteText, meridiemText) {
 }
 
 function parseTimeRange(value = "") {
-  const text = String(value || "").replace(/[|_]/g, " ").replace(/[—–−]/g, "-").replace(/\s+/g, " ");
+  const text = String(value || "").replace(/[|_]/g, " ").replace(/[~—–−-]+/g, "-").replace(/\s+/g, " ");
   const twelveHour = text.match(/\b(\d{1,2})(?::([0-5]\d))?\s*(a\.?m?\.?|p\.?m?\.?)?\s*(?:-|to)\s*(\d{1,2})(?::([0-5]\d))?\s*(a\.?m?\.?|p\.?m?\.?)\b/i);
   if (twelveHour) {
+    if (![1, 4].every(index => +twelveHour[index] >= 1 && +twelveHour[index] <= 12)) return null;
     const endMarker = twelveHour[6];
-    const inferredStart = twelveHour[3] || (/^p/i.test(endMarker) && Number(twelveHour[1]) > Number(twelveHour[4]) ? "a" : endMarker);
+    const inferredStart = twelveHour[3] || (Number(twelveHour[1]) % 12 > Number(twelveHour[4]) % 12 ? (/^p/i.test(endMarker) ? "a" : "p") : endMarker);
     const startTime = parseTime(twelveHour[1], twelveHour[2], inferredStart);
     const endTime = parseTime(twelveHour[4], twelveHour[5], endMarker);
     return startTime && endTime ? { startTime, endTime, sourceText: twelveHour[0] } : null;
@@ -106,13 +112,18 @@ function inferFirstDate(rawText = "", fallback = "") {
 
 function dateForPersonalListWeekday(dayIndex, firstDate) {
   if (dayIndex < 0 || !validDate(firstDate)) return "";
-  const first = new Date(`${firstDate}T12:00:00`);
-  const offset = (dayIndex - first.getDay() + 7) % 7;
+  const first = new Date(firstDate + "T12:00:00Z");
+  const offset = (dayIndex - first.getUTCDay() + 7) % 7;
   return addDays(firstDate, offset);
 }
 
 function parsePersonalScheduleText(rawText = "", options = {}) {
-  const text = String(rawText || "").replace(/\r/g, "");
+  const text = String(rawText || "").replace(/\r/g, "")
+    .replace(/[—–−]/g, "-")
+    .replace(/(\d)\s*:\s*(\d{2})/g, "$1:$2")
+    .replace(/(\d)[ \t]*([ap])\.?[ \t]*m\b\.?/gi, "$1 $2M")
+    .replace(/(\d(?:[ \t]*[ap]m)?)[ \t]*\n?[ \t]*-[ \t]*\n[ \t]*(?=\d)/gi, "$1 - ")
+    .replace(/(\d(?:[ \t]*[ap]m)?)[ \t]*\n[ \t]*-[ \t]*(?=\d)/gi, "$1 - ");
   const lines = text.split("\n").map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
   const firstDate = validDate(options.firstDate || options.weekStart) ? (options.firstDate || options.weekStart) : new Date().toISOString().slice(0, 10);
   const personName = String(options.personName || "").trim().slice(0, 120);
@@ -124,10 +135,10 @@ function parsePersonalScheduleText(rawText = "", options = {}) {
   let durationTotal = 0;
 
   for (const line of lines) {
-    const dayIndex = WEEKDAYS.findIndex((day) => new RegExp(`\\b${day}(?:day)?\\b`, "i").test(line));
+    const dayIndex = weekdayInLine(line);
     if (dayIndex >= 0) {
       let datedEntry = dateForPersonalListWeekday(dayIndex, firstDate);
-      if (rememberedDate && datedEntry && datedEntry <= rememberedDate) datedEntry = addDays(datedEntry, 7);
+      while (rememberedDate && datedEntry && datedEntry < rememberedDate) datedEntry = addDays(datedEntry, 7);
       rememberedDate = datedEntry;
       datedWeekdays.add(dayIndex);
       if (datedEntry && !coveredDates.includes(datedEntry)) coveredDates.push(datedEntry);
@@ -163,7 +174,7 @@ function parsePersonalScheduleText(rawText = "", options = {}) {
     personName,
     matchedPersonName: personName,
     shifts: shifts.slice(0, 31),
-    offDays: coveredDates.filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: true, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
+    offDays: coveredDates.filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: false, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
     coveredDates,
     rawText: text.slice(0, 30000),
     recognition: {
@@ -261,14 +272,22 @@ function findHeader(words, personWord) {
   return candidates.sort((a, b) => a.distance - b.distance || b.words.length - a.words.length)[0] || null;
 }
 
-function completeColumnCenters(headerWords = []) {
-  const sorted = [...headerWords].sort((a, b) => a.centerX - b.centerX);
-  if (sorted.length < 4) return [];
-  if (sorted.length === 7) return sorted.map((word) => word.centerX);
-  const left = sorted[0].centerX; const right = sorted[sorted.length - 1].centerX;
-  const spacing = (right - left) / Math.max(1, sorted.length - 1);
+function completeColumnCenters(headerWords, firstDate) {
+  // A missing interior heading still occupies a full column.
+  const firstDay = new Date(firstDate + "T12:00:00Z").getUTCDay();
+  const columns = headerWords.map(word => ({
+    index: (word.dayIndex - firstDay + 7) % 7, x: word.centerX
+  })).sort((a, b) => a.index - b.index);
+  if (columns.length < 4) return [];
+  const first = columns[0], last = columns.at(-1);
+  const spacing = (last.x - first.x) / (last.index - first.index);
   if (!(spacing > 30)) return [];
-  return Array.from({ length: 7 }, (_, index) => left + spacing * index);
+  const centers = Array.from({ length: 7 }, (_, i) => first.x + spacing * (i - first.index));
+  for (const { index, x } of columns) {
+    if (Math.abs(centers[index] - x) > spacing * 0.4) return [];
+    if (columns.length === 7) centers[index] = x;
+  }
+  return centers;
 }
 
 function parsePositionedSchedule(tsv = "", options = {}) {
@@ -286,9 +305,9 @@ function parsePositionedSchedule(tsv = "", options = {}) {
   if (!personWord) return empty;
   const header = findHeader(words, personWord);
   if (!header) return { ...empty, recognition: { ...empty.recognition, rowMatched: true, warnings: ["The employee row was found, but the seven date columns were not clear enough."] } };
-  const centers = completeColumnCenters(header.words);
-  if (centers.length !== 7) return { ...empty, recognition: { ...empty.recognition, rowMatched: true, headerColumns: header.words.length, warnings: ["The date columns could not be reconstructed safely."] } };
   const firstDate = inferFirstDate(rawText, options.firstDate || options.weekStart);
+  const centers = completeColumnCenters(header.words, firstDate);
+  if (centers.length !== 7) return { ...empty, recognition: { ...empty.recognition, rowMatched: true, headerColumns: header.words.length, warnings: ["The date columns could not be reconstructed safely."] } };
   const spacing = centers.slice(1).reduce((sum, center, index) => sum + (center - centers[index]), 0) / 6;
   const slope = regressionSlope(header.words);
   const rowTolerance = manuallyGuided ? Math.max(32, pageSize.height * 0.034) : Math.max(32, personWord.height * 2.2);
@@ -324,7 +343,7 @@ function parsePositionedSchedule(tsv = "", options = {}) {
     personName,
     matchedPersonName,
     shifts,
-    offDays: Array.from({ length: 7 }, (_, index) => addDays(firstDate, index)).filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: true, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
+    offDays: Array.from({ length: 7 }, (_, index) => addDays(firstDate, index)).filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: false, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
     coveredDates: Array.from({ length: 7 }, (_, index) => addDays(firstDate, index)),
     rawText,
     recognition: { mode: "positioned-table-row", rowMatched: true, manuallyGuided, headerColumns: header.words.length, printedHours, calculatedHours, hoursMatch, safeToApprove, warnings },
@@ -358,7 +377,15 @@ function applyCellTextRecovery(parsed = {}, cellTexts = [], totalText = "") {
       confidence: 0,
     } : null;
   }).filter(Boolean);
-  const shifts = recovered.length > (parsed.shifts || []).length ? recovered : (parsed.shifts || []);
+  const original = parsed.shifts || [];
+  const byDate = new Map(original.map(shift => [shift.date, shift]));
+  const conflicts = [];
+  for (const candidate of recovered) {
+    const existing = byDate.get(candidate.date);
+    if (!existing) byDate.set(candidate.date, candidate);
+    else if (candidate.startTime !== existing.startTime || candidate.endTime !== existing.endTime) conflicts.push(candidate.date);
+  }
+  const shifts = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const recoveredHoursMatch = String(totalText || "").replace(/\s+/g, " ").match(/(?:total\s*)?hours?\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
   const printedHours = recoveredHoursMatch ? Number(recoveredHoursMatch[1]) : parsed.recognition?.printedHours ?? null;
   const calculatedHours = Number(shifts.reduce((sum, shift) => sum + hoursBetween(shift.startTime, shift.endTime), 0).toFixed(2));
@@ -367,21 +394,23 @@ function applyCellTextRecovery(parsed = {}, cellTexts = [], totalText = "") {
   if (shifts.length !== 7) warnings.push(`${shifts.length} of 7 day cells contained a readable shift.`);
   if (printedHours == null) warnings.push("The printed Total Hours value could not be read, so the hour total needs manual checking.");
   if (hoursMatch === false) warnings.push(`Calculated ${calculatedHours} hours, but the schedule prints ${printedHours} hours.`);
-  if (recovered.length > (parsed.shifts || []).length) warnings.unshift(`Targeted row recognition recovered ${recovered.length} of 7 day cells.`);
+  if (conflicts.length) warnings.unshift("Photo readings disagree on " + conflicts.join(", ") + ". Check those shifts against the original.");
+  if (shifts.length > original.length) warnings.unshift(`Targeted row recognition recovered ${shifts.length} of 7 day cells.`);
   return {
     ...parsed,
     shifts,
-    offDays: Array.from({ length: 7 }, (_, index) => addDays(geometry.firstDate, index)).filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: true, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
+    offDays: Array.from({ length: 7 }, (_, index) => addDays(geometry.firstDate, index)).filter((date) => !shifts.some((shift) => shift.date === date)).map((date) => ({ include: false, dayType: "off", date, startTime: "", endTime: "", location: "Off day" })),
     coveredDates: Array.from({ length: 7 }, (_, index) => addDays(geometry.firstDate, index)),
     recognition: {
       ...(parsed.recognition || {}),
+      conflicts,
       printedHours,
       calculatedHours,
       hoursMatch,
-      safeToApprove: shifts.length > 0 && hoursMatch !== false,
+      safeToApprove: shifts.length > 0 && hoursMatch === true && conflicts.length === 0,
       warnings,
     },
   };
 }
 
-module.exports = { parseTesseractTsv, tsvToReadableText, parseTimeRange, parsePersonalScheduleText, parsePositionedSchedule, applyCellTextRecovery, hoursBetween, inferFirstDate };
+module.exports = { weekdayInLine, parseTesseractTsv, tsvToReadableText, parseTimeRange, parsePersonalScheduleText, parsePositionedSchedule, applyCellTextRecovery, hoursBetween, inferFirstDate };

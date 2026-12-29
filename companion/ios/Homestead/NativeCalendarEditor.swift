@@ -26,18 +26,19 @@ struct NativeCalendarEditor: View {
     @State private var seriesEnd = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
     @State private var rotation = Array(repeating: [Int: Int](), count: 2)
     @State private var rotationCount = 2
-    init(event: FamilyCalendarEvent?, client: HomesteadClient, onSaved: @escaping () -> Void) {
+    init(event: FamilyCalendarEvent?, client: HomesteadClient, selectedDate: Date = Date(), onSaved: @escaping () -> Void) {
         self.event = event; self.client = client; self.onSaved = onSaved
         let row = event?.row
         _title = State(initialValue: event?.title ?? "")
         _person = State(initialValue: row?["personName"]?.text ?? "")
         _kind = State(initialValue: event?.kind ?? "appointment")
         let formatter = FamilyCalendarDate.formatter("yyyy-MM-dd")
-        let date = formatter.date(from: event?.date ?? "") ?? Date()
+        let date = formatter.date(from: event?.date ?? "") ?? selectedDate
         _date = State(initialValue: date)
+        _seriesEnd = State(initialValue: Calendar.current.date(byAdding: .day, value: 30, to: date) ?? date)
         formatter.dateFormat = "HH:mm"
-        _start = State(initialValue: formatter.date(from: row?["startTime"]?.text ?? "09:00") ?? date)
-        _end = State(initialValue: formatter.date(from: row?["endTime"]?.text ?? "10:00") ?? date)
+        _start = State(initialValue: event?.startsAt ?? formatter.date(from: row?["startTime"]?.text ?? "09:00") ?? date)
+        _end = State(initialValue: event?.endsAt ?? formatter.date(from: row?["endTime"]?.text ?? "10:00") ?? date)
         _location = State(initialValue: row?["location"]?.text ?? "")
         _driver = State(initialValue: row?["assignedDriver"]?.text ?? "")
         _visibility = State(initialValue: row?["visibility"]?.text ?? "all")

@@ -185,3 +185,16 @@ test('adding suggestions preserves saved playback order and skips duplicate titl
   assert.equal(result.length, 3);
   assert.equal(result[2].title, 'Film');
 });
+
+test('family agenda follows local days, overnight shifts and exclusive all-day ends', async () => {
+  const { agendaDays, scheduleRows, localDay, advance } = await import('../src/utils/family-agenda.js');
+  const rows = scheduleRows([
+    {start:'2026-12-31T22:00', end:'2027-01-01T06:00'},
+    {start:'2026-12-31', end:'2027-01-01', allDay:true},
+    {start:'2027-01-14T12:00'}
+  ]);
+  const days = agendaDays(rows,new Date(2026,11,31));
+  assert.deepEqual(days.map(d=>[localDay(d.day),d.items.length]), [['2026-12-31',2],['2027-01-01',1]]);
+  assert.equal(localDay(advance(new Date(2027,0,31),'month',1)), '2027-02-28');
+  assert.equal(localDay(advance(new Date(2026,11,31),'agenda',1)), '2027-01-14');
+});

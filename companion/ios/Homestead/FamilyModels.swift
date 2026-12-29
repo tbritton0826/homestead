@@ -23,7 +23,45 @@ struct FamilyCalendarEvent: Identifiable {
     var id: String { row["id"]?.text ?? ((row["title"]?.text ?? "") + start) }
     var title: String { row["title"]?.text ?? "Event" }
     var start: String { row["start"]?.text ?? ((row["date"]?.text ?? "") + "T" + (row["startTime"]?.text ?? "00:00")) }
-    var date: String { row["date"]?.text ?? String(start.prefix(10)) }
+    let startsAt: Date?
+    let endsAt: Date?
+    let date: String
+    var allDay: Bool { row["allDay"]?.flag == true || start.count == 10 }
+    init(row: IndexValue) {
+        self.row = row
+        let day = row["date"]?.text ?? ""
+        let value = row["start"]?.text ?? (day + "T" + (row["startTime"]?.text ?? "00:00"))
+        let startDate = FamilyCalendarDate.localInstant(value)
+        startsAt = startDate
+        date = startDate.map { FamilyCalendarDate.formatter("yyyy-MM-dd").string(from: $0) } ?? String(value.prefix(10))
+        if let end = row["end"]?.text, !end.isEmpty {
+            endsAt = FamilyCalendarDate.localInstant(end)
+        } else if let time = row["endTime"]?.text, let startDate,
+                  let end = FamilyCalendarDate.localInstant(date + "T" + time) {
+            endsAt = end < startDate ? Calendar.current.date(byAdding: .day, value: 1, to: end) : end
+        } else { endsAt = nil }
+    }
+    var displayTime: String {
+        if allDay { return "All day" }
+        if let startsAt { return startsAt.formatted(date: .omitted, time: .shortened) }
+        return row["startTime"]?.text ?? String(start.dropFirst(11).prefix(5))
+    }
+    var timeRange: String {
+        guard !allDay, let endsAt, let startsAt, endsAt > startsAt else { return displayTime }
+        let tomorrow = !Calendar.current.isDate(startsAt, inSameDayAs: endsAt)
+        return displayTime + " – " + endsAt.formatted(date: tomorrow ? .abbreviated : .omitted, time: .shortened)
+    }
+    func occurs(on day: Date) -> Bool {
+        let cal = Calendar.current
+        if let startsAt, cal.isDate(startsAt, inSameDayAs: day) { return true }
+        guard let startsAt, let endsAt else { return false }
+        let midnight = cal.startOfDay(for: day)
+        return startsAt < midnight && endsAt > midnight
+    }
+    func active(at now: Date) -> Bool {
+        guard !allDay, let startsAt, let endsAt else { return false }
+        return startsAt <= now && endsAt > now
+    }
     var kind: String { row["kind"]?.text ?? "appointment" }
     var imported: Bool { !["manual", "schedule-import", ""].contains(row["source"]?.text ?? "") }
     var summary: String { [row["personName"]?.text, row["location"]?.text, row["assignedDriver"]?.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -74,7 +112,7 @@ enum FamilyCatalog {
     static func events(_ response: IndexValue) -> [FamilyCalendarEvent] {
         var seen = Set<String>()
         return (response["events"]?.list ?? []).map { FamilyCalendarEvent(row: $0) }
-            .filter { seen.insert($0.id).inserted }.sorted { $0.start < $1.start }
+            .filter { seen.insert($0.id).inserted }.sorted { ($0.startsAt ?? .distantFuture) < ($1.startsAt ?? .distantFuture) }
     }
     static func detailFields(_ value: IndexValue?) -> [FamilyDetailField] {
         var result: [FamilyDetailField] = []
@@ -102,6 +140,15 @@ enum FamilyCatalog {
 }
 
 enum FamilyCalendarDate {
+    static func localInstant(_ text: String) -> Date? {
+        let options: [Int: String] = [10: "yyyy-MM-dd", 16: "yyyy-MM-dd'T'HH:mm", 19: "yyyy-MM-dd'T'HH:mm:ss"]
+        if let pattern = options[text.count], !text.hasSuffix("Z") {
+            return formatter(pattern).date(from: text)
+        }
+        let parser = ISO8601DateFormatter()
+        if text.contains(".") { parser.formatOptions.insert(.withFractionalSeconds) }
+        return parser.date(from: text)
+    }
     static func formatter(_ pattern: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

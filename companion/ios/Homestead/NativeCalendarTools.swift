@@ -134,7 +134,7 @@ private struct NativeScheduleImport: View {
                 PhotosPicker(selection: $photo, matching: .images) { Label("Choose from Photos", systemImage: "photo") }.disabled(busy)
                 Button("Preview schedule") { Task { await recognize() } }.disabled(busy || dataURL.isEmpty)
             }
-            if !shifts.isEmpty {
+            if preview["ok"]?.flag == true && !dataURL.isEmpty {
                 Section("Review every shift") {
                     if let message = preview["message"]?.text { Text(message).font(.footnote) }
                     ForEach((preview["recognition"]?["warnings"]?.list ?? []).compactMap(\.text), id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
@@ -148,7 +148,15 @@ private struct NativeScheduleImport: View {
                                 HStack { TextField("Starts HH:mm", text: binding(index, "startTime")); TextField("Ends HH:mm", text: binding(index, "endTime")) }
                                 TextField("Location", text: binding(index, "location"))
                             }
+                            Button("Remove row", role: .destructive) {
+                                shifts.remove(at: index)
+                                reviewed = false
+                            }.buttonStyle(.borderless)
                         }
+                    }
+                    Button("Add missing shift") {
+                        shifts.append(.object(["date": .string(FamilyCalendarDate.formatter("yyyy-MM-dd").string(from: weekStart)), "dayType": .string("work")]))
+                        reviewed = false
                     }
                     Picker("Visibility", selection: $visibility) { Text("Only me").tag("self"); Text("My household").tag("household"); Text("Everyone with Calendar access").tag("all") }
                     Toggle("I checked every date, time, and the hours total", isOn: $reviewed)
@@ -166,7 +174,7 @@ private struct NativeScheduleImport: View {
                     throw CompanionError.message("Unable to load a schedule photo within the upload size limit.")
                 }
                 dataURL = "data:image/jpeg;base64," + jpeg.base64EncodedString()
-                fileName = "Schedule photo.jpg"; shifts = []; reviewed = false
+                fileName = "Schedule photo.jpg"; preview = .object([:]); shifts = []; reviewed = false
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
         .fileImporter(isPresented: $showFile, allowedContentTypes: [.jpeg, .png, .pdf]) { result in
@@ -179,7 +187,7 @@ private struct NativeScheduleImport: View {
                 guard data.count <= 15 * 1024 * 1024 else { throw CompanionError.message("Schedule exceeds the upload limit.") }
                 let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/pdf"
                 dataURL = "data:" + mime + ";base64," + data.base64EncodedString()
-                fileName = url.lastPathComponent; shifts = []; reviewed = false
+                fileName = url.lastPathComponent; preview = .object([:]); shifts = []; reviewed = false
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -192,6 +200,8 @@ private struct NativeScheduleImport: View {
         busy = true; error = nil; reviewed = false
         defer { busy = false }
         do {
+            shifts = []
+            preview = .object([:])
             let formatter = FamilyCalendarDate.formatter("yyyy-MM-dd")
             let body = try JSONSerialization.data(withJSONObject: ["dataUrl": dataURL, "personName": person, "weekStart": formatter.string(from: weekStart)])
             preview = try await client.request("api/calendar/schedule-preview", method: "POST", body: body, timeout: 120)
