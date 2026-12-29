@@ -11,7 +11,7 @@ const scanner = fs.readFileSync(path.join(root, "scripts", "scanners", "scan-med
 const dockerfile = fs.readFileSync(path.join(root, "Dockerfile"), "utf8");
 const pkg = require(path.join(root, "package.json"));
 
-assert.equal(pkg.version, "0.6.8.67");
+assert.equal(pkg.version, "0.6.8.68");
 
 assert.match(dockerfile, /node:20-bookworm-slim/);
 assert.match(dockerfile, /rembg\[cpu,cli\]==2\.0\.84/);

@@ -95,6 +95,22 @@ final class NativeParityTests: XCTestCase {
         XCTAssertNil(CalendarScheduleReview.hours(try decode(#"[{"date":"2026-10-14","startTime":"24:00","endTime":"17:00"}]"#).list))
         XCTAssertEqual(FamilyCalendarDate.formatter("yyyy-MM-dd").calendar.identifier, .gregorian)
     }
+    func testImportedEventUsesLocalDayAndTime() throws {
+        let event = FamilyCalendarEvent(row: try decode(#"{"start":"2026-07-04T01:15:00.000Z"}"#))
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-07-04T01:15:00Z"))
+        XCTAssertEqual(event.date, FamilyCalendarDate.formatter("yyyy-MM-dd").string(from: instant))
+        XCTAssertEqual(event.displayTime, instant.formatted(date: .omitted, time: .shortened))
+        let winter = FamilyCalendarEvent(row: try decode(#"{"start":"2026-12-29T13:30:00.000Z"}"#))
+        let eastern = FamilyCalendarDate.formatter("yyyy-MM-dd HH:mm")
+        eastern.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let opening = try XCTUnwrap(eastern.date(from: "2026-12-29 08:30"))
+        XCTAssertEqual(winter.displayTime, opening.formatted(date: .omitted, time: .shortened))
+        let floating = FamilyCalendarEvent(row: try decode(#"{"start":"2026-07-04T08:30:00"}"#))
+        XCTAssertEqual(FamilyCalendarDate.formatter("HH:mm").string(from: try XCTUnwrap(floating.startsAt)), "08:30")
+        let overnight = FamilyCalendarEvent(row: try decode(#"{"start":"2026-12-31T22:00","end":"2027-01-01T06:00"}"#))
+        XCTAssertTrue(overnight.occurs(on: try XCTUnwrap(FamilyCalendarDate.localInstant("2027-01-01"))))
+        XCTAssertFalse(overnight.occurs(on: try XCTUnwrap(FamilyCalendarDate.localInstant("2027-01-02"))))
+    }
     func testAIContractsPreserveToolModeAndDoNotForwardAttachmentsToChatOnlyModels() throws {
         let choices = AIModelChoice.choices(try decode(#"{"chatAllowed":true,"models":[{"provider":"ollama","model":"model-1"}]}"#))
         XCTAssertEqual(choices.count, 2)

@@ -27,7 +27,7 @@ const { registerNativeInventory, createInventoryRequests, inventoryPatch } = req
 const { createAsyncPetProfiles, registerPetProfiles } = require("./src/server/pet-profiles.cjs");
 const { createComfyBridge, registerComfyBridge } = require("./src/server/comfy-bridge.cjs");
 const { createActivityJobStore } = require("./src/server/activity-jobs.cjs");
-const { parseTesseractTsv, tsvToReadableText, parsePersonalScheduleText, parsePositionedSchedule, applyCellTextRecovery, hoursBetween: recognizedScheduleHoursBetween } = require("./src/server/schedule-recognition.cjs");
+const { weekdayInLine, parseTimeRange: parseScheduleCell, parseTesseractTsv, tsvToReadableText, parsePersonalScheduleText, parsePositionedSchedule, applyCellTextRecovery, hoursBetween: recognizedScheduleHoursBetween } = require("./src/server/schedule-recognition.cjs");
 const { parseBillOcrText } = require("./src/server/bill-recognition.cjs");
 const requestLifecycle = require("./src/server/request-lifecycle.cjs");
 const { createTVEpisodeService, registerTVEpisodes } = require("./src/server/tv-episodes.cjs");
@@ -4039,8 +4039,8 @@ function calendarExternalEvent(source, input = {}) {
     personName: "",
     profileId: "",
     kind: "external",
-    start: allDay ? startDate.toISOString().slice(0, 10) : startDate.toISOString(),
-    end: allDay ? endDate.toISOString().slice(0, 10) : endDate.toISOString(),
+    start: input.floating ? input.start : allDay ? startDate.toISOString().slice(0, 10) : startDate.toISOString(),
+    end: input.floatingEnd ? input.end : input.floating && !input.end ? new Date(Date.parse(input.start + "Z") + 10800000).toISOString().slice(0, 19) : allDay ? endDate.toISOString().slice(0, 10) : endDate.toISOString(),
     allDay,
     location: calendarText(input.location, 240),
     color,
@@ -4069,32 +4069,62 @@ function decodeIcalendarText(value = "") {
   return String(value || "").replace(/\\n/gi, "\n").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\").trim();
 }
 
-function parseIcalendarDate(value = "") {
+function calendarWallTimeUtc(value, zone) {
+  const aliases = { "Eastern Standard Time": "America/New_York", "Central Standard Time": "America/Chicago",
+    "Mountain Standard Time": "America/Denver", "Pacific Standard Time": "America/Los_Angeles",
+    "US Mountain Standard Time": "America/Phoenix" };
+  const timeZone = aliases[zone] || zone.replace(/^.*?\/((?:America|Europe|Asia|Australia|Pacific|Africa)\/.+)$/, "$1");
+  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const wall = Date.parse(value + "Z");
+  // Try offsets on both sides of a clock change. Prefer the first occurrence
+  // of repeated times and the pre-transition offset for skipped times.
+  const offsetAt = instant => {
+    const p = Object.fromEntries(format.formatToParts(instant).map(part => [part.type, part.value]));
+    return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - instant;
+  };
+  const before = offsetAt(wall - 86400000);
+  const after = offsetAt(wall + 86400000);
+  const offset = before !== after && offsetAt(wall - before) !== before && offsetAt(wall - after) === after ? after : before;
+  return new Date(wall - offset).toISOString();
+}
+
+function parseIcalendarDate(value = "", zone = "") {
   const raw = String(value || "").trim();
   if (/^\d{8}$/.test(raw)) return { value: `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}T00:00:00Z`, allDay: true };
   const match = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/);
   if (!match) return null;
-  return { value: `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}${match[7] || ""}`, allDay: false };
+  const wall = match.slice(1, 4).join("-") + "T" + match.slice(4, 7).join(":");
+  if (!Number.isFinite(Date.parse(wall + "Z"))) return null;
+  return { value: match[7] ? wall + "Z" : zone ? calendarWallTimeUtc(wall, zone) : wall,
+    floating: !match[7] && !zone, allDay: false };
 }
 
 function parseIcalendarEvents(text, source) {
-  const blocks = unfoldIcalendarText(text).split(/BEGIN:VEVENT/i).slice(1).map((block) => block.split(/END:VEVENT/i)[0]);
+  const unfolded = unfoldIcalendarText(text);
+  const defaultZone = unfolded.split(/BEGIN:VEVENT/i, 1)[0].match(/^X-WR-TIMEZONE:([^\r\n]+)/im)?.[1].trim() || "";
+  const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1).map((block) => block.split(/END:VEVENT/i)[0]);
   return blocks.slice(0, 3000).map((block, index) => {
-    const fields = {};
+    const fields = Object.create(null), zones = Object.create(null);
     for (const line of block.split(/\r?\n/)) {
       const separator = line.indexOf(":");
       if (separator < 0) continue;
       const key = line.slice(0, separator).split(";")[0].toUpperCase();
-      if (!fields[key]) fields[key] = line.slice(separator + 1);
+      if (!fields[key]) {
+        fields[key] = line.slice(separator + 1);
+        zones[key] = line.slice(0, separator).match(/;TZID="?([^";]+)/i)?.[1]?.trim();
+      }
     }
-    const start = parseIcalendarDate(fields.DTSTART);
+    const start = parseIcalendarDate(fields.DTSTART, zones.DTSTART || defaultZone);
     if (!start) return null;
-    const end = parseIcalendarDate(fields.DTEND);
+    const end = parseIcalendarDate(fields.DTEND, zones.DTEND || zones.DTSTART || defaultZone);
     return calendarExternalEvent(source, {
       remoteId: fields.UID || `${index}:${fields.SUMMARY}:${fields.DTSTART}`,
       title: decodeIcalendarText(fields.SUMMARY) || source.name,
       start: start.value,
       end: end?.value,
+      floating: start.floating,
+      floatingEnd: end?.floating,
       allDay: start.allDay,
       location: decodeIcalendarText(fields.LOCATION),
       externalUrl: decodeIcalendarText(fields.URL),
@@ -4236,8 +4266,7 @@ function scheduleDateForLine(line, weekStart) {
   if (iso) return `${iso[1]}-${String(iso[2]).padStart(2, "0")}-${String(iso[3]).padStart(2, "0")}`;
   const us = line.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}|\d{2}))?\b/);
   if (us) { const year = us[3] ? (us[3].length === 2 ? `20${us[3]}` : us[3]) : String(new Date(`${weekStart}T12:00:00`).getFullYear()); return `${year}-${String(us[1]).padStart(2, "0")}-${String(us[2]).padStart(2, "0")}`; }
-  const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-  const dayIndex = weekdays.findIndex((day) => new RegExp(`\\b${day}(?:day)?\\b`, "i").test(line));
+  const dayIndex = weekdayInLine(line);
   if (dayIndex >= 0 && validCalendarDate(weekStart)) { const date = new Date(`${weekStart}T12:00:00`); const offset = (dayIndex - date.getDay() + 7) % 7; date.setDate(date.getDate() + offset); return date.toISOString().slice(0, 10); }
   return "";
 }
@@ -4276,7 +4305,12 @@ async function extractScheduleText(payload, temporaryDir) {
     try { return { rawText: await execFilePromise("pdftotext", ["-layout", sourcePath, "-"] , { timeout: 24000, maxBuffer: 4 * 1024 * 1024 }), tsv: "", positioned: false }; }
     catch { throw new Error("This PDF does not contain readable text. Upload a screenshot or photo of the schedule instead."); }
   }
-  if (sharp) await sharp(payload.buffer).rotate().resize({ width: 2400, withoutEnlargement: true }).grayscale().normalize().sharpen().png().toFile(sourcePath); else fs.writeFileSync(sourcePath, payload.buffer);
+  if (sharp) {
+    const image = sharp(payload.buffer).rotate();
+    const { width } = await image.metadata();
+    const target = Math.min(3000, Math.max(1800, width || 1800));
+    await image.resize({ width: target, height: 4600, fit: "inside" }).grayscale().normalize().sharpen().png().toFile(sourcePath);
+  } else fs.writeFileSync(sourcePath, payload.buffer);
   const tsv = await runTesseractTsv(sourcePath, "11");
   return { rawText: tsvToReadableText(parseTesseractTsv(tsv)), tsv, positioned: true, sourcePath };
 }
@@ -4292,27 +4326,33 @@ async function recoverPositionedScheduleRow(sourcePath, parsed, temporaryDir) {
   const scaleY = imageHeight / Math.max(1, geometry.pageHeight || imageHeight);
   const cellWidth = Math.max(80, Number(geometry.spacing || 0) * 0.9) * scaleX;
   const rowHeight = Math.max(54, Math.min(Number(geometry.rowTolerance || 32) * 1.55, Number(geometry.spacing || 100) * 0.42)) * scaleY;
-  const cropPaths = [];
-  for (let index = 0; index < 7; index += 1) {
-    const centerX = geometry.columnCenters[index] * scaleX;
-    const centerY = (geometry.rowCenterY + geometry.slope * (geometry.columnCenters[index] - geometry.personCenterX)) * scaleY;
-    const left = Math.max(0, Math.round(centerX - cellWidth / 2));
-    const top = Math.max(0, Math.round(centerY - rowHeight / 2));
-    const width = Math.max(1, Math.min(imageWidth - left, Math.round(cellWidth)));
-    const height = Math.max(1, Math.min(imageHeight - top, Math.round(rowHeight)));
-    const output = path.join(temporaryDir, `schedule-row-cell-${index}.png`);
-    await sharp(sourcePath).extract({ left, top, width, height }).resize({ width: 900, withoutEnlargement: false }).grayscale().normalize().sharpen().png().toFile(output);
-    cropPaths.push(output);
+  async function readCrop(label, x, y, width, height) {
+    const left = Math.max(0, Math.round(x)), top = Math.max(0, Math.round(y));
+    const right = Math.min(imageWidth, Math.round(x) + Math.round(width));
+    const bottom = Math.min(imageHeight, Math.round(y) + Math.round(height));
+    if (!(right - left >= width * 0.6 && bottom - top >= height * 0.5 && right > left && bottom > top)) return "";
+    const output = path.join(temporaryDir, "schedule-row-" + label + ".png");
+    try {
+      await sharp(sourcePath).extract({ left, top, width: right - left, height: bottom - top })
+        .resize({ width: label === "total" ? 1000 : 900, withoutEnlargement: false }).grayscale().normalize().sharpen().png().toFile(output);
+      // Table borders often confuse single-line segmentation. Try block
+      // recognition first and retry unrecognized cells as a single line.
+      const text = await runTesseractOcr(output, "6");
+      if (label === "total" || parseScheduleCell(text)) return text;
+      return await runTesseractOcr(output, "7");
+    } catch {
+      // Supplemental OCR must never discard an already recognized row.
+      return "";
+    }
   }
-  const totalLeft = 0;
-  const totalTop = Math.max(0, Math.round((geometry.rowCenterY - geometry.rowTolerance * 0.15) * scaleY));
-  const totalWidth = Math.max(1, Math.min(imageWidth, Math.round(geometry.nameAreaRight * scaleX)));
-  const totalHeight = Math.max(1, Math.min(imageHeight - totalTop, Math.round(Math.max(90, geometry.rowTolerance * 3.1) * scaleY)));
-  const totalPath = path.join(temporaryDir, "schedule-row-total.png");
-  await sharp(sourcePath).extract({ left: totalLeft, top: totalTop, width: totalWidth, height: totalHeight }).resize({ width: 1000, withoutEnlargement: false }).grayscale().normalize().sharpen().png().toFile(totalPath);
   const [cellTexts, totalText] = await Promise.all([
-    Promise.all(cropPaths.map((cropPath) => runTesseractOcr(cropPath, "7").catch(() => ""))),
-    runTesseractOcr(totalPath, "6").catch(() => ""),
+    Promise.all(geometry.columnCenters.map((column, index) => {
+      const x = column * scaleX;
+      const y = (geometry.rowCenterY + geometry.slope * (column - geometry.personCenterX)) * scaleY;
+      return readCrop("cell-" + index, x - cellWidth / 2, y - rowHeight / 2, cellWidth, rowHeight);
+    })),
+    readCrop("total", 0, (geometry.rowCenterY - geometry.rowTolerance * 0.15) * scaleY,
+      geometry.nameAreaRight * scaleX, Math.max(90, geometry.rowTolerance * 3.1) * scaleY),
   ]);
   return applyCellTextRecovery(parsed, cellTexts, totalText);
 }
@@ -4581,7 +4621,9 @@ app.post("/api/calendar/schedule-preview", homesteadAccess.requireSession, async
     const payload = decodeScheduleDataUrl(req.body?.dataUrl);
     const extracted = await extractScheduleText(payload, temporaryDir);
     const requestedPerson = calendarText(req.body?.personName, 120);
-    const personalList = parsePersonalScheduleText(extracted.rawText, { personName: requestedPerson, firstDate: req.body?.weekStart });
+    const options = { personName: requestedPerson, firstDate: req.body?.weekStart, rowCenterPercent: req.body?.rowCenterPercent };
+    const guided = Number(options.rowCenterPercent) >= 2 && Number(options.rowCenterPercent) <= 98;
+    const personalList = guided && extracted.positioned ? {} : parsePersonalScheduleText(extracted.rawText, options);
     let parsed = personalList.recognition?.mode === "personal-list"
       ? personalList
       : extracted.positioned
@@ -4591,7 +4633,10 @@ app.post("/api/calendar/schedule-preview", homesteadAccess.requireSession, async
       const structuredTsv = await runTesseractTsv(extracted.sourcePath, "6").catch(() => "");
       if (structuredTsv) {
         const structured = parsePositionedSchedule(structuredTsv, { personName: requestedPerson, firstDate: req.body?.weekStart, rowCenterPercent: req.body?.rowCenterPercent });
-        if (structured.recognition?.rowMatched) {
+        const list = guided ? {} : parsePersonalScheduleText(tsvToReadableText(parseTesseractTsv(structuredTsv)), options);
+        if (list.recognition?.mode === "personal-list" && !structured.shifts.length) {
+          parsed = list;
+        } else if (structured.recognition?.rowMatched) {
           structured.recognition.warnings = ["The requested row was recovered with structured table recognition.", ...(structured.recognition.warnings || [])];
           parsed = structured;
         }

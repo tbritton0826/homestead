@@ -12,12 +12,12 @@ const scanner = fs.readFileSync(path.join(root, "scripts", "scanners", "scan-you
 const nextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 const mirroredNextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.67");
-assert.equal(lock.version, "0.6.8.67");
-assert.equal(lock.packages[""].version, "0.6.8.67");
+assert.equal(pkg.version, "0.6.8.68");
+assert.equal(lock.version, "0.6.8.68");
+assert.equal(lock.packages[""].version, "0.6.8.68");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.61-pass.cjs"));
-assert.match(nextVersion, /version: "0\.6\.8\.67"/);
-assert.match(mirroredNextVersion, /version: "0\.6\.8\.67"/);
+assert.match(nextVersion, /version: "0\.6\.8\.68"/);
+assert.match(mirroredNextVersion, /version: "0\.6\.8\.68"/);
 
 assert(scanner.includes("const folders = parts.slice(0, -1)"));
 assert(scanner.includes("folderSeason"));

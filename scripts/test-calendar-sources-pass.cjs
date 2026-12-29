@@ -62,6 +62,20 @@ assert.equal(parsed[0].location, "Highmark Stadium");
 assert.equal(parsed[0].readOnly, true);
 assert.equal(parsed[0].sourceId, source.id);
 assert.equal(parsed[1].allDay, true);
+const decemberShift = importTime(":20261229T133000Z");
+assert.equal(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(decemberShift.start)), "8:30 AM");
+function importTime(start, header = "") {
+  return helpers.parseIcalendarEvents(header + "\nBEGIN:VEVENT\nDTSTART" + start + "\nEND:VEVENT", source)[0];
+}
+assert.equal(importTime(";TZID=America/New_York:20260110T093000").start, "2026-01-10T14:30:00.000Z");
+assert.equal(importTime(';TZID="Eastern Standard Time":20260710T093000').start, "2026-07-10T13:30:00.000Z");
+assert.equal(importTime(":20260710T233000", "X-WR-TIMEZONE:America/Chicago").start, "2026-07-11T04:30:00.000Z");
+assert.equal(importTime(":20260710T233000Z", "X-WR-TIMEZONE:America/Chicago").start, "2026-07-10T23:30:00.000Z");
+assert.equal(importTime(":20260710T233000").start, "2026-07-10T23:30:00");
+assert.equal(importTime(":20260710T233000").end, "2026-07-11T02:30:00");
+assert.equal(importTime(";TZID=America/New_York:20261101T013000").start, "2026-11-01T05:30:00.000Z");
+assert.equal(importTime(";TZID=America/New_York:20260308T023000").start, "2026-03-08T07:30:00.000Z");
+assert.equal(importTime(";VALUE=DATE:20260710", "X-WR-TIMEZONE:America/Chicago").start, "2026-07-10");
 
 (async () => {
   let requestedUrl = "";

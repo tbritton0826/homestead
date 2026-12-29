@@ -126,6 +126,18 @@ scheduleWord("Andrea", 45, 200, 68, 2); scheduleWord("Britton", 120, 200, 65, 2)
 const fixtureRanges = [["5:00", "AM", "1:00", "PM"], ["5:00", "AM", "10:00", "AM"], ["5:00", "AM", "2:00", "PM"], ["5:00", "AM", "1:00", "PM"], ["5:00", "AM", "10:00", "AM"], ["5:00", "AM", "1:00", "PM"], ["5:00", "AM", "11:00", "AM"]];
 fixtureRanges.forEach((range, index) => { const left = 238 + index * 200; scheduleWord(range[0], left, 200, 38, 2); scheduleWord(range[1], left + 40, 200, 24, 2); scheduleWord("-", left + 66, 200, 8, 2); scheduleWord(range[2], left + 76, 200, 42, 2); scheduleWord(range[3], left + 120, 200, 24, 2); });
 scheduleWord("Total", 45, 228, 42, 3); scheduleWord("Hours:", 90, 228, 48, 3); scheduleWord("49", 142, 228, 24, 3);
+// Missing headings must not shift the remaining dates across New Year.
+const partialTable = scheduleTsvRows.filter(row => !/\t(?:Sat|Wed)$/.test(row));
+const partial = scheduleRecognition.parsePositionedSchedule(partialTable.join("\n"), { personName: "Andrea", firstDate: "2026-12-31" });
+assert.deepEqual(partial._geometry.columnCenters, [300, 500, 700, 900, 1100, 1300, 1500]);
+const recoveredWeek = scheduleRecognition.applyCellTextRecovery({ ...partial, shifts: [] },
+  ["", "| 5:00 AM ~- 1:00 PM", "5:00 AM ~ 1:00 PM", "5:00 AM - 1:00 PM", "2:00 ~ 10:00 PM", "", ""], "Total Hours: 32");
+assert.deepEqual(recoveredWeek.shifts.map(s => [s.date, s.startTime, s.endTime]), [
+  ["2027-01-01", "05:00", "13:00"], ["2027-01-02", "05:00", "13:00"],
+  ["2027-01-03", "05:00", "13:00"], ["2027-01-04", "14:00", "22:00"]
+]);
+assert.equal(recoveredWeek.recognition.calculatedHours, 32);
+assert.equal(recoveredWeek.recognition.hoursMatch, true);
 const positionedFixture = scheduleRecognition.parsePositionedSchedule(scheduleTsvRows.join("\n"), { personName: "Andrea", firstDate: "2026-09-03" });
 assert.strictEqual(positionedFixture.shifts.length, 7, "The table parser did not keep all seven Andrea shifts.");
 assert.strictEqual(positionedFixture.shifts[0].date, "2026-09-03", "The first table column has the wrong date.");

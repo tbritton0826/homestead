@@ -1,4 +1,10 @@
-# Current delivery — v3.23 (24)
+# Current delivery — v3.24 (26)
+
+Open Homestead.xcodeproj and select the Homestead scheme. Use the existing signing team, server address and account. Pair with server 0.6.8.68 for time zone and schedule recognition fixes.
+
+Check Family → Calendar on iPhone and iPad. Switch between Agenda, Day, Week and Month, navigate dates and add a test event on the selected day. Confirm source events stay read-only and local times match the system calendar. Preview a schedule and compare each row with the original before saving. Unreadable dates require review.
+
+## Previous delivery — v3.23 (24)
 
 Open Homestead.xcodeproj and select the Homestead scheme and signing team. Use server 0.6.8.66 for profile-specific destinations. Earlier servers offer the original upload options. See [V3.23-QA.md](V3.23-QA.md).
 
