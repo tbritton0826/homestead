@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 
 const state = {
-  movies: { roots: [], watchers: new Map(), snapshot: new Map(), syncing: false },
-  tv: { roots: [], watchers: new Map(), snapshot: new Map(), syncing: false },
+  movies: { roots: [], watchers: new Map(), snapshot: new Map() },
+  tv: { roots: [], watchers: new Map(), snapshot: new Map() },
 };
 
 // Artwork, metadata, and temporary sidecars are often written by scanners and
@@ -11,127 +11,159 @@ const state = {
 const MEDIA_PATTERN = /\.(mp4|m4v|mov|mkv|avi|webm)$/i;
 const SIDECAR_PATTERN = /\.(?:jpe?g|png|webp|avif|gif|json|nfo|xml|srt|ass|sub|idx|tmp|part)$/i;
 
+const temporary = name => /^(?:\._|\.~|~\$)/.test(name);
+
 function send(message) {
   if (process.connected) process.send(message);
 }
 
-async function collectDirectories(roots = [], limit = 20000) {
-  const directories = new Set();
-  const pending = [...new Set(roots.filter(Boolean))];
-  while (pending.length && directories.size < limit) {
-    const directory = pending.pop();
-    if (!directory || directories.has(directory)) continue;
-    directories.add(directory);
-    let entries = [];
-    try { entries = await fs.promises.readdir(directory, { withFileTypes: true }); }
-    catch (error) { send({ type: "warning", library: "system", message: `Unable to inspect ${directory}: ${error.message}` }); continue; }
-    for (const entry of entries) if (entry.isDirectory()) pending.push(path.join(directory, entry.name));
-  }
-  return Array.from(directories);
-}
 
-async function buildSnapshot(roots = [], limit = 200000) {
-  const snapshot = new Map();
-  const pending = [...new Set(roots.filter(Boolean))];
-  while (pending.length && snapshot.size < limit) {
-    const current = pending.pop();
-    let entries = [];
-    try { entries = await fs.promises.readdir(current, { withFileTypes: true }); }
-    catch { continue; }
-    for (const entry of entries) {
-      const fullPath = path.join(current, entry.name);
-      if (entry.isDirectory()) { pending.push(fullPath); continue; }
-      if (!MEDIA_PATTERN.test(entry.name)) continue;
-      try {
-        const stat = await fs.promises.stat(fullPath);
-        snapshot.set(fullPath, `${stat.size}:${Math.floor(stat.mtimeMs)}`);
-      } catch {}
-    }
-  }
-  return snapshot;
-}
-
-function snapshotChanged(previous, next) {
-  if (!previous.size) return false;
-  if (previous.size !== next.size) return true;
-  for (const [filePath, signature] of next) if (previous.get(filePath) !== signature) return true;
-  return false;
-}
-
-async function syncLibrary(library) {
+// Serialize reconciliation and event batches so a slow poll cannot overwrite
+// newer observations. A new directory may already contain a complete season.
+const FALLBACK_MS = 60 * 60 * 1000;
+const MAX_WATCHERS = 50000;
+function enqueue(library, task) {
   const target = state[library];
-  if (!target || target.syncing) return;
-  target.syncing = true;
-  const startedAt = Date.now();
+  target.queue = (target.queue || Promise.resolve()).then(task).catch(error =>
+    send({ type: "error", library, message: error.message }));
+}
+
+function queuePath(library, name) {
+  const target = state[library];
+  target.pending.add(name);
+  clearTimeout(target.timer);
+  target.timer = setTimeout(() => {
+    const paths = [...target.pending];
+    const roots = target.roots;
+    target.pending.clear();
+    enqueue(library, () => roots === target.roots && reconcile(library, paths, "filesystem"));
+  }, 750);
+}
+
+function watch(library, folder) {
+  const target = state[library];
+  if (target.watchers.has(folder) || target.watchers.size >= MAX_WATCHERS) return;
   try {
-    const directories = await collectDirectories(target.roots, library === "tv" ? 20000 : 10000);
-    const wanted = new Set(directories);
-    for (const [folder, watcher] of target.watchers) {
-      if (wanted.has(folder)) continue;
+    const watcher = fs.watch(folder, { persistent: false }, (event, filename) => {
+      const name = String(filename || "");
+      // Windows may repeatedly report the deleted watch itself by absolute path.
+      if (path.isAbsolute(name)) {
+        watcher.close();
+        target.watchers.delete(folder);
+        queuePath(library, folder);
+        return;
+      }
+      if (SIDECAR_PATTERN.test(name) || temporary(name)) return;
+      if (!name || event === "rename" || MEDIA_PATTERN.test(name))
+        queuePath(library, name ? path.join(folder, name) : folder);
+    });
+    watcher.on("error", error => {
       watcher.close();
-      target.watchers.delete(folder);
-    }
-    for (const folder of wanted) {
-      if (target.watchers.has(folder)) continue;
+      if (target.watchers.get(folder) === watcher) {
+        target.watchers.delete(folder);
+        if (error.code === "EPERM" || error.code === "ENOENT") queuePath(library, folder);
+      }
+      send({ type: "warning", library, message: error.message });
+    });
+    target.watchers.set(folder, watcher);
+  } catch (error) {
+    if (!target.warned) send({ type: "warning", library, message: error.message });
+    target.warned = true;
+  }
+}
+
+async function reconcile(library, paths, source) {
+  const target = state[library];
+  const started = Date.now();
+  const full = source !== "filesystem";
+  let changed = 0, first = "";
+  function record(file) {
+    changed++;
+    first ||= path.basename(file).replace(/[\x00-\x1f]/g, " ");
+  }
+  for (const root of paths) {
+    const found = new Map(), directories = new Set();
+    const pending = [root];
+    let incomplete = false;
+    while (pending.length) {
+      const current = pending.pop();
       try {
-        const watcher = fs.watch(folder, { persistent: false }, (eventType, filename) => {
-          const changedName = String(filename || "");
-          const isMediaFile = MEDIA_PATTERN.test(changedName);
-          const isPossibleDirectoryRename = eventType === "rename" && (!changedName || !SIDECAR_PATTERN.test(changedName));
-          if (isMediaFile || isPossibleDirectoryRename) {
-            send({ type: "change", library, reason: `${eventType}${changedName ? `: ${changedName}` : ""}` });
+        let stat = await fs.promises.lstat(current);
+        if (stat.isSymbolicLink()) {
+          if (!target.roots.includes(current) && !MEDIA_PATTERN.test(current)) continue;
+          stat = await fs.promises.stat(current);
+          if (stat.isDirectory() && !target.roots.includes(current)) continue;
+        }
+        if (stat.isDirectory()) {
+          directories.add(current);
+          watch(library, current);
+          for (const entry of await fs.promises.readdir(current, { withFileTypes: true })) {
+            if (!temporary(entry.name) && (entry.isDirectory() || MEDIA_PATTERN.test(entry.name)))
+              pending.push(path.join(current, entry.name));
           }
-          if (eventType === "rename") setTimeout(() => syncLibrary(library), 1000).unref();
-        });
-        watcher.on("error", (error) => {
-          target.watchers.delete(folder);
-          send({ type: "warning", library, message: error.message });
-        });
-        target.watchers.set(folder, watcher);
+        } else if (stat.isFile() && MEDIA_PATTERN.test(current)) {
+          found.set(current, stat.size + ":" + stat.mtimeMs);
+        }
       } catch (error) {
-        send({ type: "warning", library, message: `Unable to watch ${folder}: ${error.message}` });
+        if (!["ENOENT", "ENOTDIR"].includes(error.code) || target.roots.includes(current))
+          incomplete = true;
       }
     }
-    send({ type: "status", library, watchedDirectoryCount: target.watchers.size, snapshotItems: target.snapshot.size, syncDurationMs: Date.now() - startedAt, state: "watching" });
-  } finally {
-    target.syncing = false;
+    // A single file normally needs only a map lookup. Removed directories
+    // also invalidate their descendants and any stale watcher handles.
+    if (!incomplete) {
+      const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+      const subtree = full || directories.size || target.directories.has(root);
+      const inside = key => key === root || key.startsWith(prefix);
+      for (const file of subtree ? target.snapshot.keys() : [root]) {
+        if (inside(file) && !found.has(file) && target.snapshot.delete(file)) record(file);
+      }
+      if (subtree) for (const dir of target.directories) {
+        if (inside(dir) && !directories.has(dir)) {
+          target.directories.delete(dir);
+          target.watchers.get(dir)?.close();
+          target.watchers.delete(dir);
+        }
+      }
+    }
+    for (const dir of directories) target.directories.add(dir);
+    for (const [file, signature] of found) {
+      if (target.snapshot.get(file) !== signature) record(file);
+      target.snapshot.set(file, signature);
+    }
   }
-}
-
-async function pollLibrary(library, { notify = true } = {}) {
-  const target = state[library];
-  if (!target) return;
-  const startedAt = Date.now();
-  const next = await buildSnapshot(target.roots, library === "tv" ? 200000 : 100000);
-  const changed = snapshotChanged(target.snapshot, next);
-  target.snapshot = next;
-  if (changed && notify) send({ type: "change", library, reason: "poll detected add/remove/rename/replace" });
-  send({ type: "status", library, watchedDirectoryCount: target.watchers.size, snapshotItems: next.size, pollDurationMs: Date.now() - startedAt, state: "watching" });
+  const status = { type: "status", library, watchedDirectoryCount: target.watchers.size,
+    directoryCount: target.directories.size, snapshotItems: target.snapshot.size,
+    state: target.watchers.size < target.directories.size ? "partial" : "watching",
+    source, durationMs: Date.now() - started, fallbackMs: FALLBACK_MS };
+  if (changed && source !== "startup") {
+    status.lastReason = source + ": " + changed + " media changes, first: " + first;
+    send({ type: "change", library, reason: status.lastReason });
+  }
+  send(status);
 }
 
 process.on("message", (message = {}) => {
-  if (message.type === "configure") {
-    state.movies.roots = Array.isArray(message.movies) ? message.movies : [];
-    state.tv.roots = Array.isArray(message.tv) ? message.tv : [];
-    Promise.all([syncLibrary("movies"), syncLibrary("tv")]).catch((error) => send({ type: "error", library: "system", message: error.message }));
-    Promise.all([
-      pollLibrary("movies", { notify: false }),
-      pollLibrary("tv", { notify: false }),
-    ]).catch((error) => send({ type: "error", library: "system", message: error.message }));
-    return;
-  }
-  if (message.type === "baseline" && ["movies", "tv"].includes(message.library)) {
-    pollLibrary(message.library, { notify: false }).catch((error) => send({ type: "error", library: message.library, message: error.message }));
-  }
+  if (message.type !== "configure") return;
+  for (const library of Object.keys(state)) enqueue(library, async () => {
+    const target = state[library];
+    const roots = [...new Set((message[library] || []).filter(Boolean).map(r => path.resolve(r)))];
+    if (target.pending && JSON.stringify(roots) === JSON.stringify(target.roots)) return;
+    clearTimeout(target.timer);
+    for (const watcher of target.watchers.values()) watcher.close();
+    target.watchers.clear();
+    target.snapshot.clear();
+    target.roots = roots;
+    target.pending = new Set();
+    target.directories = new Set();
+    await reconcile(library, roots, "startup");
+  });
 });
 
 setInterval(() => {
-  Promise.all([syncLibrary("movies"), syncLibrary("tv")]).catch((error) => send({ type: "error", library: "system", message: error.message }));
-}, 60000).unref();
-
-setInterval(() => {
-  Promise.all([pollLibrary("movies"), pollLibrary("tv")]).catch((error) => send({ type: "error", library: "system", message: error.message }));
-}, 300000).unref();
+  for (const library of Object.keys(state))
+    enqueue(library, () => reconcile(library, state[library].roots, "fallback"));
+}, FALLBACK_MS).unref();
 
 process.on("disconnect", () => process.exit(0));
 send({ type: "ready" });

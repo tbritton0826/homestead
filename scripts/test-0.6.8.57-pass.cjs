@@ -10,18 +10,16 @@ const app = read("src/App.jsx");
 const worker = read("scripts/library-watch-worker.cjs");
 const musicSource = read("scripts/metadata/fetch-music-metadata.cjs");
 
-assert.equal(pkg.version, "0.6.8.68");
+assert.equal(pkg.version, "0.6.8.69");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.57-pass.cjs"));
 
-// Library watching responds only to actual playable media changes, refreshes
-// its snapshot after a scan, and does not start the retired duplicate watcher.
+// Library watching responds only to actual playable media changes, updates
+// its snapshot incrementally, and does not start the retired duplicate watcher.
 assert(worker.includes("const MEDIA_PATTERN = /\\.(mp4|m4v|mov|mkv|avi|webm)$/i"));
 assert(worker.includes("const SIDECAR_PATTERN"));
-assert(worker.includes('message.type === "baseline"'));
-assert(worker.includes("pollLibrary(message.library, { notify: false })"));
-assert(worker.includes("}, 300000).unref();"));
-assert(server.includes('refreshLibraryWatchBaseline("movies")'));
-assert(server.includes('refreshLibraryWatchBaseline("tv")'));
+assert(worker.includes("}, FALLBACK_MS).unref();"));
+assert(!server.includes("refreshLibraryWatchBaseline"));
+assert(server.includes("recentImportChecks.get(identity)"));
 assert(server.includes("setTimeout(configureLibraryWatchWorker, 250).unref()"));
 assert(!server.includes("setTimeout(syncMovieLibraryWatchers, 250)"));
 

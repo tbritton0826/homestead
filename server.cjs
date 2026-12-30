@@ -34,6 +34,7 @@ const { createTVEpisodeService, registerTVEpisodes } = require("./src/server/tv-
 const { applyArtwork, registerMediaArtwork } = require("./src/server/media-artwork.cjs");
 const seerrReader = requestLifecycle.createSeerrReader(() => getSeerrConfig());
 const requestImportScanAttempts = new Map();
+const recentImportChecks = new Map();
 const requestImportScanErrors = new Map();
 const {
   SOURCE_PACKS: ADULT_SOURCE_PACKS,
@@ -5607,7 +5608,13 @@ function reconcileSeerrRequest(req, row, mediaInfo = {}, requestStatus) {
     downloads, scan: { running: scanRunning, error: Number(mediaInfo.status) === 5 ? requestImportScanErrors.get(row.library) : "" } });
   if (state.imported && !owned && homesteadAccess.canAccessLibrary(req, row.library)) {
     const key = row.library, previous = requestImportScanAttempts.get(key) || 0;
-    if (Date.now() - previous > 120000 && !scanRunning) {
+    const now = Date.now();
+    const identity = JSON.stringify([key, row.tmdbId || row.id, attemptedDownload.downloadId || attemptedDownload.id || mediaInfo.updatedAt]);
+    const pending = key === "tv" ? tvScanTimer : movieScanTimer;
+    if (!pending && !scanRunning && now - previous > 120000 && now >= (recentImportChecks.get(identity) || 0)) {
+      for (const [id, expiry] of recentImportChecks) if (expiry <= now) recentImportChecks.delete(id);
+      recentImportChecks.set(identity, now + 24 * 60 * 60 * 1000);
+      libraryWatchWorkerStatus[key].lastTrigger = "Imported request missing from local index";
       requestImportScanAttempts.set(key, Date.now());
       requestImportScanErrors.delete(row.library);
       // Only the affected library, sharing the existing watcher scan lock.
@@ -23696,12 +23703,6 @@ function configureLibraryWatchWorker() {
   return true;
 }
 
-function refreshLibraryWatchBaseline(library = "") {
-  if (!libraryWatchWorker?.connected || !["movies", "tv"].includes(library)) return false;
-  libraryWatchWorker.send({ type: "baseline", library });
-  return true;
-}
-
 function startLibraryWatchWorker() {
   if (libraryWatchWorker || libraryWatchWorkerStopping) return;
   const workerPath = path.join(__dirname, "scripts", "library-watch-worker.cjs");
@@ -23796,7 +23797,7 @@ function runAutomaticMovieScan() {
   }
   movieScanRunning = true;
   movieScanPending = false;
-  const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic Movies scan", libraryId: "movies", source: "Library watcher", notes: "A settled filesystem change started this scan.", progress: { current: 0, total: 0, label: "Scanning Movies folders" }, cancellable: false });
+  const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic Movies scan", libraryId: "movies", source: "Library watcher", notes: libraryWatchWorkerStatus.movies.lastTrigger || "Automatic scan", progress: { current: 0, total: 0, label: "Scanning Movies folders" }, cancellable: false });
   movieScanActivityJobId = scanJob.id;
   console.log("[library-watch] Movie folder settled; starting automatic Movies scan.");
   runScannerCommands(buildScanCommands({ libraryId: "movies", folders: getConfiguredMovieFolders() }), (error) => {
@@ -23818,13 +23819,13 @@ function runAutomaticMovieScan() {
       console.log("[library-watch] Automatic Movies scan completed.");
       setImmediate(() => runMovieAutoMatch().catch((autoMatchError) => console.error("[auto-match] Automatic post-watch matching failed:", autoMatchError)));
     }
-    refreshLibraryWatchBaseline("movies");
     movieScanActivityJobId = "";
     if (movieScanPending) scheduleAutomaticMovieScan("changes received during scan");
   });
 }
 
 function scheduleAutomaticMovieScan(reason = "filesystem change") {
+  libraryWatchWorkerStatus.movies.lastTrigger = reason;
   movieLastChangeDetectedAt = new Date().toISOString();
   clearTimeout(movieScanTimer);
   movieScanTimer = setTimeout(runAutomaticMovieScan, 15000);
@@ -24139,7 +24140,7 @@ function runAutomaticTvScan() {
   }
   tvScanRunning = true;
   tvScanPending = false;
-  const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic TV scan", libraryId: "tv", source: "Library watcher", notes: "A settled filesystem change started this scan.", progress: { current: 0, total: 0, label: "Scanning TV folders" }, cancellable: false });
+  const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic TV scan", libraryId: "tv", source: "Library watcher", notes: libraryWatchWorkerStatus.tv.lastTrigger || "Automatic scan", progress: { current: 0, total: 0, label: "Scanning TV folders" }, cancellable: false });
   tvScanActivityJobId = scanJob.id;
   console.log("[tv-library-watch] TV folder settled; starting automatic TV scan.");
   runScannerCommands(buildScanCommands({ libraryId: "tv", folders: getConfiguredTvFolders() }), (error) => {
@@ -24172,13 +24173,13 @@ function runAutomaticTvScan() {
         }
       });
     }
-    refreshLibraryWatchBaseline("tv");
     tvScanActivityJobId = "";
     if (tvScanPending) scheduleAutomaticTvScan("changes received during scan");
   });
 }
 
 function scheduleAutomaticTvScan(reason = "filesystem change") {
+  libraryWatchWorkerStatus.tv.lastTrigger = reason;
   tvLastChangeDetectedAt = new Date().toISOString();
   clearTimeout(tvScanTimer);
   tvScanTimer = setTimeout(runAutomaticTvScan, 15000);
