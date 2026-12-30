@@ -26,6 +26,18 @@ try {
     assert.ok(added);
     scan();
     assert.equal(items()[0].addedAt, added);
+    const batch = title => "--watch-titles=" + Buffer.from(JSON.stringify([title])).toString("base64url");
+    const untouched = items()[0];
+    const sibling = path.join(root, id, "Another, Title");
+    fs.mkdirSync(sibling);
+    fs.writeFileSync(path.join(sibling, "Other.mkv"), "fixture");
+    scan(batch("Another, Title"));
+    assert.equal(items().length, 2);
+    assert.deepEqual(items().find(item => item.id === untouched.id), untouched);
+    fs.renameSync(sibling, path.join(root, id + "-removed"));
+    scan(batch("Another, Title"));
+    assert.deepEqual(items(), [untouched]);
+    assert.throws(() => scan(batch("../invalid")), /Invalid watcher folder/);
     const before = index();
     assert.throws(() => scan("--folder", legacy[0]), /Previous index preserved/);
     fs.renameSync(dir, path.join(root, id + "-offline"));

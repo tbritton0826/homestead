@@ -23694,6 +23694,25 @@ function configureLibraryWatchWorker() {
   return true;
 }
 
+// Keep events received during debounce or a concurrent scan in the next batch.
+const watchBatches = { movies: new Set(), tv: new Set() };
+function queueWatchTitles(library, titles) {
+  for (const title of titles?.length ? titles : [""]) watchBatches[library].add(title);
+}
+function runWatchScan(libraryId, folders, callback) {
+  const batch = watchBatches[libraryId];
+  watchBatches[libraryId] = new Set();
+  const commands = buildScanCommands({ libraryId, folders });
+  const encoded = Buffer.from(JSON.stringify([...batch])).toString("base64url");
+  if (batch.size && !batch.has("") && encoded.length < 64000) {
+    commands[0].args.push("--watch-titles=" + encoded);
+  }
+  runScannerCommands(commands, (error) => {
+    if (error) queueWatchTitles(libraryId, [...batch]);
+    callback(error);
+  });
+}
+
 function startLibraryWatchWorker() {
   if (libraryWatchWorker || libraryWatchWorkerStopping) return;
   const workerPath = path.join(__dirname, "scripts", "library-watch-worker.cjs");
@@ -23715,6 +23734,7 @@ function startLibraryWatchWorker() {
       catch (error) { console.error("[download-guard] Could not save alerts:", error.message); }
       return;
     }
+    if (message.type === "change" && library) queueWatchTitles(library, message.titles);
     if (message.type === "change" && library === "movies") scheduleAutomaticMovieScan(message.reason || "watch worker change");
     if (message.type === "change" && library === "tv") scheduleAutomaticTvScan(message.reason || "watch worker change");
     if (message.type === "status" && library) {
@@ -23796,7 +23816,7 @@ function runAutomaticMovieScan() {
   const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic Movies scan", libraryId: "movies", source: "Library watcher", notes: libraryWatchWorkerStatus.movies.lastTrigger || "Automatic scan", progress: { current: 0, total: 0, label: "Scanning Movies folders" }, cancellable: false });
   movieScanActivityJobId = scanJob.id;
   console.log("[library-watch] Movie folder settled; starting automatic Movies scan.");
-  runScannerCommands(buildScanCommands({ libraryId: "movies", folders: getConfiguredMovieFolders() }), (error) => {
+  runWatchScan("movies", getConfiguredMovieFolders(), (error) => {
     movieScanRunning = false;
     if (error?.code === "SCAN_ALREADY_RUNNING") {
       movieScanPending = true;
@@ -24067,6 +24087,7 @@ async function applyFolderConsolidationGroup(group, source = "manual") {
     writeJsonFile(folderConsolidationJournalPath, [entry, ...journal].slice(0, 500));
     const needsReview = conflicts.length > 0 || failures.length > 0 || Boolean(automation.warning);
     activityJobStore.update(job.id, { status: needsReview ? "needs-attention" : "completed", notes: needsReview ? `${moved.length} files moved; ${conflicts.length + failures.length} file conflicts and/or automation paths need review.` : `${moved.length} files moved safely. No files were overwritten.`, consolidation: entry, progress: { current: group.sources.length, total: group.sources.length, percent: 100, label: needsReview ? "Completed with review needed" : "Consolidation complete" }, completedAt: new Date().toISOString() });
+    queueWatchTitles(group.library, []);
     if (group.library === "tv") scheduleAutomaticTvScan("folder consolidation completed");
     else scheduleAutomaticMovieScan("folder consolidation completed");
     return entry;
@@ -24139,7 +24160,7 @@ function runAutomaticTvScan() {
   const scanJob = activityJobStore.create({ activityType: "library-scan", status: "processing", title: "Automatic TV scan", libraryId: "tv", source: "Library watcher", notes: libraryWatchWorkerStatus.tv.lastTrigger || "Automatic scan", progress: { current: 0, total: 0, label: "Scanning TV folders" }, cancellable: false });
   tvScanActivityJobId = scanJob.id;
   console.log("[tv-library-watch] TV folder settled; starting automatic TV scan.");
-  runScannerCommands(buildScanCommands({ libraryId: "tv", folders: getConfiguredTvFolders() }), (error) => {
+  runWatchScan("tv", getConfiguredTvFolders(), (error) => {
     tvScanRunning = false;
     if (error?.code === "SCAN_ALREADY_RUNNING") {
       tvScanPending = true;

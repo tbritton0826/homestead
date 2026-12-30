@@ -51,6 +51,27 @@ final class HomesteadClient {
     private(set) var isClosed = false
     private var indexValidator: String?
     private(set) var indexTransfer = "Not checked yet"
+    private var continueLoad: (adult: Bool, task: Task<ContinueCatalog, Error>)?
+    private func clearContinueCatalog() {
+        continueLoad?.task.cancel()
+        continueLoad = nil
+    }
+
+    func continueCatalog(includeAdult: Bool) async throws -> ContinueCatalog {
+        guard !isClosed else { throw CompanionError.unauthorized }
+        let root: IndexValue
+        if let cachedIndex { root = cachedIndex }
+        else { root = try await searchIndex() }
+        try Task.checkCancellation()
+        if let load = continueLoad, load.adult == includeAdult { return try await load.task.value }
+        clearContinueCatalog()
+        let task = Task.detached(priority: .userInitiated) {
+            try PlaybackCatalog.continueCatalog(root, includeAdult: includeAdult)
+        }
+        continueLoad = (includeAdult, task)
+        return try await task.value
+    }
+
     private var cachedIndex: IndexValue?
     private var indexLoadedAt = Date.distantPast
     private var indexLoad: Task<IndexValue, Error>?
@@ -131,6 +152,7 @@ final class HomesteadClient {
 
     private func invalidateIndex() {
         indexGeneration = UUID(); indexLoad?.cancel(); indexLoad = nil
+        clearContinueCatalog()
         indexValidator = nil; indexTransfer = "Not checked yet"
         cachedIndex = nil; indexLoadedAt = .distantPast
     }
@@ -341,7 +363,12 @@ final class HomesteadClient {
             var request = URLRequest(url: baseURL.appendingPathComponent("data/media-index.json"))
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.timeoutInterval = 120
-            request.setValue("1", forHTTPHeaderField: "X-Homestead-Index")
+            request.setValue("2", forHTTPHeaderField: "X-Homestead-Index")
+            let previous = cachedIndex
+            if let versions = previous?["versions"]?.fields, versions.count <= 96 {
+                let known = versions.values.compactMap { $0.text }.joined(separator: ",")
+                request.setValue(known, forHTTPHeaderField: "X-Homestead-Libraries")
+            }
             let validator = cachedIndex == nil ? nil : indexValidator
             request.setValue(validator, forHTTPHeaderField: "If-None-Match")
             let (data, response) = try await Self.readDownload(session: indexSession, request: request, limit: 256 * 1024 * 1024)
@@ -355,10 +382,13 @@ final class HomesteadClient {
             }
             try validate(response, data: data)
             recordServerResponse()
+            let mobile = http?.value(forHTTPHeaderField: "X-Homestead-Index") == "2"
             let decoded = try await Task.detached(priority: .userInitiated) {
-                try JSONDecoder().decode(IndexValue.self, from: data)
+                let response = try JSONDecoder().decode(IndexValue.self, from: data)
+                return mobile ? try response.mergingLibraries(from: previous) : response
             }.value
             guard token == indexGeneration, !isClosed else { throw CancellationError() }
+            clearContinueCatalog()
             indexValidator = tag?.hasPrefix("W/\"hs1-") == true ? tag : nil
             indexTransfer = "Updated · " + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
             return decoded

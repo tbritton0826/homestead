@@ -1,0 +1,16 @@
+const assert = require('node:assert/strict');
+const {mobileIndex} = require('../src/server/mobile-index.cjs');
+const libs = {movies:{one:{files:[{path:'/one',parsed:{},size:12}]}},tv:{show:{}},personal:{private:{}}};
+const first = mobileIndex({libraries:libs, personal:libs.personal});
+const {versions,libraries} = JSON.parse(first.body);
+assert.deepEqual(libraries.movies.one.files,[{path:'/one',size:12}]);
+const known = Object.values(versions).join(',');
+const unchanged = mobileIndex({libraries:libs},known);
+assert.equal(first.tag, unchanged.tag);
+assert.deepEqual(JSON.parse(unchanged.body).libraries,{});
+const next = mobileIndex({libraries:{movies:libs.movies,tv:{new:{}}}},known);
+assert.notEqual(next.tag,first.tag);
+assert.deepEqual(JSON.parse(next.body).libraries,{tv:{new:{}}});
+assert.deepEqual(Object.keys(JSON.parse(next.body).versions),['movies','tv']);
+assert.ok(!next.body.includes('private'));
+console.log('Mobile sync initial, unchanged, partial and revoked library checks passed');

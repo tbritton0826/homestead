@@ -83,8 +83,14 @@ async function reconcile(library, paths, source) {
   const started = Date.now();
   const alerts = [];
   const full = source !== "filesystem";
+  const titles = new Set();
   let changed = 0, first = "";
   function record(file) {
+    const base = target.roots.find(dir => file.startsWith(dir + path.sep));
+    if (base) {
+      const parts = path.relative(base, file).split(path.sep);
+      if (parts.length > 1) titles.add(parts[0]);
+    }
     changed++;
     first ||= path.basename(file).replace(/[\x00-\x1f]/g, " ");
   }
@@ -161,7 +167,7 @@ async function reconcile(library, paths, source) {
     source, durationMs: Date.now() - started, fallbackMs: FALLBACK_MS };
   if (library !== "downloads" && changed && source !== "startup") {
     status.lastReason = source + ": " + changed + " media changes, first: " + first;
-    send({ type: "change", library, reason: status.lastReason });
+    send({ type: "change", library, titles: [...titles], reason: status.lastReason });
   }
   send(status);
 }

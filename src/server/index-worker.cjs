@@ -48,12 +48,13 @@ parentPort.on('message', message => {
     const filtered = filterIndexWithPolicy(index,job.setup,message.policy);
     index = null;
     if (job.conditional) delete filtered.liveProfilesAt;
-    const body = JSON.stringify(filtered);
-    const tag = job.conditional ? 'W/"hs1-'+createHash('sha256').update(body).digest('base64url')+'"' : null;
+    const delta = job.mobile ? require('./mobile-index.cjs').mobileIndex(filtered, job.known) : null;
+    const body = delta?.body ?? JSON.stringify(filtered);
+    const tag = delta ? delta.tag : job.conditional ? 'W/"hs1-'+createHash('sha256').update(body).digest('base64url')+'"' : null;
     if (tag && tag === job.validator) return parentPort.postMessage({tag,unchanged:true});
     const gzip = job.gzip && body.length >= 1024;
     const bytes = gzip ? gzipSync(body,{level:1}) : Buffer.from(body);
-    parentPort.postMessage({tag,gzip,bytes},bytes.byteLength === bytes.buffer.byteLength ? [bytes.buffer] : []);
+    parentPort.postMessage({tag,gzip,bytes,mobile:job.mobile},bytes.byteLength === bytes.buffer.byteLength ? [bytes.buffer] : []);
   } catch { parentPort.postMessage({failed:true}); }
   finally { if (message.policy) { job = null; index = null; } }
 });

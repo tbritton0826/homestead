@@ -130,7 +130,7 @@ private struct HomeDashboard: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    if let client = model.client { ContinueWatching(client: client, media: model.media, hidesEmpty: true).id(model.adultPrivacy.hidden) }
+                    if let client = model.client { ContinueWatching(client: client, media: model.media, refreshedAt: model.mediaUpdatedAt, hidesEmpty: true).id(model.adultPrivacy.hidden) }
                     if !recent.isEmpty {
                         Text("Recently added").font(.title2.bold())
                         ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 14) {

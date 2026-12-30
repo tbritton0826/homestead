@@ -41,6 +41,16 @@ final class AdultPrivacyTests: XCTestCase {
         let index = try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8))
         XCTAssertEqual(PlaybackCatalog.authorizedFiles(index, includeAdult: false).map(\.path), ["/media/m.mp4"])
         XCTAssertEqual(PlaybackCatalog.authorizedFiles(index, includeAdult: true).count, 4)
+        let hidden = try PlaybackCatalog.continueCatalog(index, includeAdult: false)
+        let visible = try PlaybackCatalog.continueCatalog(index, includeAdult: true)
+        XCTAssertEqual(visible.byKey.count, 4)
+        XCTAssertEqual(hidden.byKey.values.map { $0.path }, ["/media/m.mp4"])
+        let active = PlaybackPosition(position: 10, duration: 100, completed: false, updatedAt: "2026-12-30")
+        var history = visible.byKey.mapValues { _ in active }
+        history["unknown"] = active
+        XCTAssertEqual(hidden.matches(PlaybackHistory(ok: true, userId: "test", entries: history)).count, 1)
+        let done = PlaybackPosition(position: 99, duration: 100, completed: true, updatedAt: "2026-12-30")
+        XCTAssertTrue(visible.matches(PlaybackHistory(ok: true, userId: "test", entries: history.mapValues { _ in done })).isEmpty)
     }
     func testConcealedSearchAndRequestsRejectUnknownAndAdultLibraries() {
         for library in ["adult", "personal", "girls", "performers", "celebrities", "adultPhotos", "adultVideos", "plugin", ""] {

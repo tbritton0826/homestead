@@ -220,3 +220,20 @@ enum IndexValue: Decodable, Sendable {
     var list: [IndexValue] { if case .array(let values) = self { return values }; return [] }
     var fields: [String: IndexValue] { if case .object(let values) = self { return values }; return [:] }
 }
+
+extension IndexValue {
+    // The current manifest is authoritative, including revoked libraries.
+    func mergingLibraries(from previous: IndexValue?) throws -> IndexValue {
+        guard case .object(let versions)? = self["versions"],
+              case .object(let updates)? = self["libraries"] else { throw CocoaError(.fileReadCorruptFile) }
+        var libraries: [String: IndexValue] = [:]
+        for (name, version) in versions {
+            guard let token = version.text, token.utf8.count == 43 else { throw CocoaError(.fileReadCorruptFile) }
+            if let updated = updates[name] { libraries[name] = updated }
+            else if previous?["versions"]?[name]?.text == token, let cached = previous?["libraries"]?[name] {
+                libraries[name] = cached
+            } else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return .object(["libraries": .object(libraries), "versions": .object(versions)])
+    }
+}

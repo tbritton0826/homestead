@@ -5,6 +5,7 @@ struct ContinueWatching: View {
     @Environment(\.adultHidden) private var adultHidden
     let client: HomesteadClient
     let media: [MediaItem]
+    let refreshedAt: Date?
     var hidesEmpty = false
     @State private var entries: [(ProfileMediaFile, PlaybackPosition)] = []
     @State private var error: String?
@@ -15,18 +16,19 @@ struct ContinueWatching: View {
     @State private var loadRevision = UUID()
     @State private var artworkByFile: [String: String] = [:]
     var body: some View {
-        Group {
-          if !hidesEmpty || !entries.isEmpty || !reading.isEmpty || error != nil {
+        VStack(spacing: 0) {
+          if loading || !hidesEmpty || !entries.isEmpty || !reading.isEmpty || error != nil {
            VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Continue").font(.title2.bold())
                 Spacer()
                 Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh media in progress").disabled(loading)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
+            if loading && entries.isEmpty && reading.isEmpty { ProgressView("Loading media in progress…") }
+            else if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             else if entries.isEmpty && reading.isEmpty { Text("No media in progress.").foregroundStyle(.secondary) }
             ScrollView(.horizontal) {
-                HStack {
+                LazyHStack {
                     ForEach(Array(entries.prefix(24)), id: \.0.id) { file, position in
                         Button { viewing = file } label: {
                             VStack(alignment: .leading) {
@@ -50,7 +52,10 @@ struct ContinueWatching: View {
             }.scrollIndicators(.hidden)
            }
           }
-        }.task(id: media) { await load() }
+        }.task(id: refreshedAt) { await load() }
+            .onReceive(NotificationCenter.default.publisher(for: .homesteadPlaybackSaved)) { notice in
+                if let sender = notice.object as? HomesteadClient, sender === client { Task { await load() } }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .homesteadConnectionRecovered)) { notice in
                 if let sender = notice.object as? HomesteadClient, sender === client { Task { await load() } }
             }
@@ -87,14 +92,11 @@ struct ContinueWatching: View {
 
             let history: PlaybackHistory = try await client.request("api/account/playback", timeout: 5)
             guard history.ok else { throw CompanionError.message("History unavailable") }
-            let index = try await client.searchIndex()
+            let catalog = try await client.continueCatalog(includeAdult: !adultHidden)
             try Task.checkCancellation()
             guard !client.isClosed, loadRevision == revision else { return }
-            artworkByFile = PlaybackCatalog.artworkByFile(index)
-            entries = PlaybackCatalog.authorizedFiles(index, includeAdult: !adultHidden).filter(\.playable).compactMap { file in
-                guard let position = history.entries[PlaybackCatalog.key(file)], !position.completed, position.position.isFinite, position.duration.isFinite, position.duration > 0, position.position > 0, position.position < position.duration else { return nil }
-                return (file, position)
-            }.sorted { $0.1.updatedAt > $1.1.updatedAt }
+            artworkByFile = catalog.artwork
+            entries = catalog.matches(history)
             error = nil
         } catch {
             if !Task.isCancelled && loadRevision == revision { entries = []; reading = []; artworkByFile = [:]; self.error = "Media in progress could not refresh. Check your server connection and retry." }

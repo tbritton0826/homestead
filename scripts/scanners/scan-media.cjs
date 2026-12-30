@@ -972,7 +972,7 @@ coverImage: coverFile ? toPublicPath(path.join(collectionDir, coverFile)) : fall
   };
 }
 
-async function scanLibrary(libraryId, overrideFolder = null) {
+async function scanLibrary(libraryId, overrideFolder = null, selectedKeys = null) {
 const libraryDirs = overrideFolder
   ? [overrideFolder]
   : getLibraryDirs(libraryId);
@@ -1009,7 +1009,8 @@ console.log(
   entries.slice(0, 10).map((entry) => entry.name)
 );
 
-const entityDirs = entries.filter((entry) => entry.isDirectory());
+const entityDirs = entries.filter((entry) => entry.isDirectory() &&
+  (!selectedKeys || selectedKeys.has(normalizeLibraryItemKey(libraryId, entry.name))));
 
 if (libraryId === "adultPhotos" || libraryId === "adultVideos") {
   const mediaType = libraryId === "adultPhotos" ? "image" : "video";
@@ -1316,7 +1317,7 @@ async function scanBooksLibrary(overrideFolders = null) {
 }
 
 
-async function scanLibraryWithFolders(libraryId, overrideFolders = []) {
+async function scanLibraryWithFolders(libraryId, overrideFolders = [], selectedKeys = null) {
   if (!overrideFolders?.length) {
     if (libraryId === "books") {
       return await scanBooksLibrary();
@@ -1327,7 +1328,7 @@ async function scanLibraryWithFolders(libraryId, overrideFolders = []) {
       if (dedicatedYouTubeIndex) return dedicatedYouTubeIndex;
     }
 
-    return await scanLibrary(libraryId);
+    return await scanLibrary(libraryId, null, selectedKeys);
   }
 
   const merged = {};
@@ -1336,7 +1337,7 @@ async function scanLibraryWithFolders(libraryId, overrideFolders = []) {
     const scanned =
       libraryId === "books"
         ? await scanBooksLibrary([folder])
-        : await scanLibrary(libraryId, folder);
+        : await scanLibrary(libraryId, folder, selectedKeys);
 
     for (const [id, entity] of Object.entries(scanned || {})) {
       merged[id] = mergeScannedEntities(merged[id], entity);
@@ -1439,12 +1440,45 @@ async function scanSelectedLibraries() {
 
   for (const libraryId of targetLibraries) {
     const existingLibrary = existingIndex.libraries?.[libraryId] || {};
-    const scanned = await scanLibraryWithFolders(libraryId, folderOverride);
-    if (["movies", "tv"].includes(libraryId) && Object.keys(existingLibrary).length &&
-        !Object.keys(scanned).length && !process.argv.slice(2).includes("--allow-empty")) {
-      throw new Error(`Empty ${libraryId} scan. Previous index preserved. Check mounts and folder mappings. Use --allow-empty only to intentionally clear the library.`);
+    const video = libraryId === "movies" || libraryId === "tv";
+    const batch = process.argv.slice(2).find(arg => arg.startsWith("--watch-titles="));
+    let keys = null;
+    if (video && batch && Object.keys(existingLibrary).length) {
+      const names = JSON.parse(Buffer.from(batch.split("=")[1], "base64url").toString());
+      if (!Array.isArray(names) || !names.length || names.some(name =>
+        typeof name !== "string" || !name || /[/\\\0]/.test(name) || name === "." || name === "..")) {
+        throw new Error("Invalid watcher folder");
+      }
+      // Rebuild all copies of a changed title across disks, never an arbitrary supplied path.
+      keys = new Set(names.map(name => normalizeLibraryItemKey(libraryId, name)));
     }
+    const allowEmpty = process.argv.slice(2).includes("--allow-empty");
+    if (video && !allowEmpty) {
+      const roots = new Set((folderOverride.length ? folderOverride : getLibraryDirs(libraryId)).map(dir => path.resolve(dir)));
+      const checked = new Set();
+      for (const [id, item] of Object.entries(existingLibrary)) {
+        if (keys && !keys.has(id)) continue;
+        for (const source of item.sourcePaths || [item.sourcePath]) {
+          if (typeof source !== "string" || !path.isAbsolute(source)) continue;
+          const root = path.dirname(source);
+          if (checked.has(root)) continue;
+          checked.add(root);
+          if (!roots.has(root) || !exists(root) || !fs.readdirSync(root, {withFileTypes:true}).some(entry => entry.isDirectory())) {
+            throw new Error("Previous index preserved. Check unavailable or empty media root: " + root);
+          }
+        }
+      }
+    }
+    const scanned = await scanLibraryWithFolders(libraryId, folderOverride, keys);
     const stamped = preserveItemTimestamps(existingLibrary, scanned, now);
+    if (keys) {
+      for (const [id, item] of Object.entries(existingLibrary)) {
+        if (!keys.has(id)) stamped[id] = item;
+      }
+    }
+    if (video && Object.keys(existingLibrary).length && !Object.keys(stamped).length && !allowEmpty) {
+      throw new Error('Empty scan. Previous index preserved. Check mounts and folder mappings. Use --allow-empty only to intentionally clear the library.');
+    }
 
     index.libraries[libraryId] = stamped;
     index.scanHistory[libraryId] = getScanSummary(
