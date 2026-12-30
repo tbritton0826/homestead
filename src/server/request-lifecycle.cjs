@@ -18,7 +18,7 @@ function videoFiles(item) {
   walk(item);
   return [...new Set(result)];
 }
-function findOwned(request, items, getMatch = () => null, isFile = () => false) {
+function findCandidate(request, items, getMatch = () => null) {
   const normalize = (value) => String(value || '').toLowerCase().replace(/\(\d{4}\)/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const candidates = items.filter((item) => {
     const metadata = getMatch(item) || item.metadataMatch || item.metadata || {};
@@ -28,9 +28,13 @@ function findOwned(request, items, getMatch = () => null, isFile = () => false) 
     const year = String(metadata.year || item.year || (item.name || '').match(/\((\d{4})\)/)?.[1] || '').slice(0, 4);
     return Boolean(request.year && year && String(request.year).slice(0, 4) === year && normalize(request.title) === normalize(metadata.title || item.title || item.name));
   });
-  if (candidates.length !== 1) return null; // Remakes/ambiguous records need a match.
-  const files = videoFiles(candidates[0]).filter(isFile);
-  return files.length ? { id: candidates[0].id, fileCount: files.length, title: candidates[0].name || candidates[0].title } : null;
+  return candidates.length === 1 ? candidates[0] : null;
+}
+function findOwned(request, items, getMatch = () => null, isFile = () => false) {
+  const item = findCandidate(request, items, getMatch);
+  if (!item) return null;
+  const files = videoFiles(item).filter(isFile);
+  return files.length ? { id: item.id, fileCount: files.length, title: item.name || item.title } : null;
 }
 function progressOf(entry = {}) {
   const raw = entry.progress ?? entry.percentComplete ?? entry.percentage;
@@ -77,25 +81,25 @@ function createSeerrReader(getConfig, fetchImpl = fetch) {
   const cache = new Map(), inflight = new Map();
   const warming = new Set(), queue = [], failures = new Map();
   let workers = 0;
-  const cacheKey = (route) => { const { baseUrl, apiKey } = getConfig(); return `${baseUrl}|${apiKey}|${route}`; };
-  function peek(route, ttl = 3600000) {
-    const value = cache.get(cacheKey(route));
+  const cacheKey = (route, config) => { const { baseUrl, apiKey } = config || getConfig(); return `${baseUrl}|${apiKey}|${route}`; };
+  function peek(route, ttl = 3600000, config) {
+    const value = cache.get(cacheKey(route, config));
     return value && Date.now() - value.at < ttl ? value.data : null;
   }
-  function warm(route) {
-    const key = cacheKey(route);
-    if (peek(route) || warming.has(key) || Date.now() - (failures.get(key) || 0) < 60000) return;
-    warming.add(key); queue.push({ route, key }); drain();
+  function warm(route, config) {
+    const key = cacheKey(route, config);
+    if (peek(route, undefined, config) || warming.has(key) || Date.now() - (failures.get(key) || 0) < 60000) return;
+    warming.add(key); queue.push({ route, key, config }); drain();
   }
   function drain() {
     while (workers < 6 && queue.length) {
-      const { route, key } = queue.shift(); workers++;
-      json(route, 3600000).catch(() => { failures.set(key, Date.now()); if (failures.size > 2500) failures.delete(failures.keys().next().value); })
+      const { route, key, config } = queue.shift(); workers++;
+      json(route, 3600000, config).catch(() => { failures.set(key, Date.now()); if (failures.size > 2500) failures.delete(failures.keys().next().value); })
         .finally(() => { workers--; warming.delete(key); drain(); });
     }
   }
-  async function json(route, ttl = 8000) {
-    const { baseUrl, apiKey } = getConfig();
+  async function json(route, ttl = 8000, config) {
+    const { baseUrl, apiKey } = config || getConfig();
     if (!baseUrl || !apiKey) throw new Error('Seerr is not configured.');
     const key = `${baseUrl}|${apiKey}|${route}`, cached = cache.get(key);
     if (cached && Date.now() - cached.at < ttl) return cached.data;
@@ -126,4 +130,4 @@ function createSeerrReader(getConfig, fetchImpl = fetch) {
   }
   return { json, requests, peek, warm };
 }
-module.exports = { LIBRARIES, labels, videoFiles, findOwned, progressOf, lifecycle, mergeRequests, createSeerrReader };
+module.exports = { LIBRARIES, labels, videoFiles, findCandidate, findOwned, progressOf, lifecycle, mergeRequests, createSeerrReader };

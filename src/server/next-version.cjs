@@ -262,7 +262,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
     const configuredOrigin = String(process.env.HOMESTEAD_PUBLIC_ORIGIN || setup.network?.publicOrigin || "").replace(/\/$/, "");
     const subscription = subscriptionService.status();
     res.json({ ok: true, platform: {
-      version: "0.6.8.70",
+      version: "0.6.8.71",
       profileDestinationVersion: 2,
       edition: subscription.tier,
       installationId: String(process.env.HOMESTEAD_INSTALLATION_ID || ""),

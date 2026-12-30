@@ -7,7 +7,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
 const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const css = fs.readFileSync(path.join(root, "src", "App.css"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.70");
+assert.equal(pkg.version, "0.6.8.71");
 assert.match(app, /tabletPosterScale/);
 assert.match(app, /desktopPosterScale/);
 assert.match(app, /Other screen layout is preserved/);

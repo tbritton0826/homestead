@@ -9,7 +9,7 @@ const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const nextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 const mirroredNextVersion = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.70");
+assert.equal(pkg.version, "0.6.8.71");
 assert.match(nextVersion, /version: "0\.6\.8\.68"/);
 assert.match(mirroredNextVersion, /version: "0\.6\.8\.68"/);
 
