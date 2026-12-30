@@ -38190,3 +38190,6 @@ body .main.public-media-custom-appearance.plugin-host-custom-appearance::before 
 .profile-export iframe { position:absolute; width:1px; height:1px; border:0; opacity:0; pointer-events:none; }
 .profile-export .export-download { background:#5443cc; border-color:#7666ed; }
 .profile-export button:disabled { opacity:.55; }
+
+.download-warning { border:1px solid #e6a64088; border-radius:14px; padding:16px; background:#dc8f1414; overflow-wrap:anywhere; }
+.download-warning h3 { color:#e6a640; }

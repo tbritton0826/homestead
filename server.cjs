@@ -92,6 +92,7 @@ const {
 } = require("./live-index.cjs").createLiveIndex({dataDir, readJsonFile, readSetupConfig, readMetadataMatches});
 const stationRegistryPath = path.join(dataDir, "stations.json");
 const activityJobsPath = path.join(dataDir, "activity-jobs.json");
+const downloadGuard = require("./src/server/download-guard.cjs");
 const activityJobStore = createActivityJobStore({ filePath: activityJobsPath });
 activityJobStore.recoverInterrupted();
 const reconciledSkippedLibraryScans = activityJobStore.reconcileSkippedLibraryScans();
@@ -21372,6 +21373,7 @@ function filterActivityItemsForRequest(req, items = []) {
   const access = homesteadAccess.accessContext(req);
   const role = String(access?.user?.role || "").toLowerCase();
   if (["owner", "admin"].includes(role)) return items;
+  items = items.filter(item => item.activityType !== "suspicious-download");
   if (role === "child") return items.filter((item) => !String(item.activityType || "").startsWith("metadata-") && !["personal", "performers", "celebrities"].includes(String(item.libraryId || "")));
   return items.filter((item) => {
     if (item.activityType === "metadata-approval" || item.proposal || item.libraryId === "personal") return false;
@@ -21383,7 +21385,7 @@ function filterActivityItemsForRequest(req, items = []) {
 
 function canManagePersistentActivity(req, item = {}) {
   if (!item?.persistentJob && !String(item?.id || "").startsWith("activity-job-")) return true;
-  if (!String(item.activityType || "").startsWith("metadata-")) return true;
+  if (item.activityType !== "suspicious-download" && !String(item.activityType || "").startsWith("metadata-")) return true;
   const role = String(homesteadAccess.accessContext(req)?.user?.role || "").toLowerCase();
   return ["owner", "admin"].includes(role);
 }
@@ -23686,7 +23688,9 @@ const libraryWatchWorkerStatus = {
 
 function configureLibraryWatchWorker() {
   if (!libraryWatchWorker?.connected) return false;
-  libraryWatchWorker.send({ type: "configure", movies: getConfiguredMovieFolders(), tv: getConfiguredTvFolders() });
+  const completed = process.env.HOMESTEAD_COMPLETED_DOWNLOADS || "/downloads/completed";
+  const downloads = fs.existsSync(completed) ? [completed] : [];
+  libraryWatchWorker.send({ type: "configure", downloads, movies: getConfiguredMovieFolders(), tv: getConfiguredTvFolders() });
   return true;
 }
 
@@ -23704,6 +23708,11 @@ function startLibraryWatchWorker() {
     const library = message.library === "tv" ? "tv" : message.library === "movies" ? "movies" : "";
     if (message.type === "ready") {
       configureLibraryWatchWorker();
+      return;
+    }
+    if (message.type === "download-alerts" && Array.isArray(message.alerts)) {
+      try { downloadGuard.recordAlerts(activityJobStore, message.alerts); }
+      catch (error) { console.error("[download-guard] Could not save alerts:", error.message); }
       return;
     }
     if (message.type === "change" && library === "movies") scheduleAutomaticMovieScan(message.reason || "watch worker change");

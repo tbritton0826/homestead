@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
+const guard = require("../../src/server/download-guard.cjs");
 
 const projectRoot = path.join(__dirname, "..", "..");
 const dataRoot = path.resolve(process.env.HOMESTEAD_DATA_DIR || path.join(projectRoot, "data"));
@@ -429,7 +430,8 @@ function getThumbnailPath(fullPath) {
   return path.join(dir, "_thumbs", `${base}.webp`);
 }
 
-async function walkFiles(dir) {
+const knownVideos = new Map();
+async function walkFiles(dir, checkVideo = false) {
   if (!exists(dir)) return [];
 
   const results = [];
@@ -439,10 +441,11 @@ async function walkFiles(dir) {
 
     if (entry.isDirectory()) {
       if (entry.name === "_thumbs") continue;
-      results.push(...await walkFiles(fullPath));
+      results.push(...await walkFiles(fullPath, checkVideo));
       continue;
     }
 
+    if (guard.blockedName(entry.name)) continue;
     const libraryId = path.relative(mediaRoot, fullPath).split(path.sep)[0];
 
       let parsed = null;
@@ -453,6 +456,13 @@ async function walkFiles(dir) {
 
     const ext = path.extname(entry.name).toLowerCase();
     const stat = fs.statSync(fullPath);
+    if (checkVideo && isVideoFile(entry.name)) {
+      const old = knownVideos.get(fullPath);
+      if (!old || old.size !== stat.size || old.modifiedAt !== stat.mtime.toISOString()) {
+        try { if (await guard.executableHeader(fullPath)) continue; }
+        catch { continue; }
+      }
+    }
     const thumbnail = await generateThumbnail(fullPath, ext);
 
 results.push({
@@ -758,7 +768,8 @@ const status = metadataFile.status || metadata.relationshipStatus || null;
     exists(path.join(entityDir, file))
   );
 
-  const allFiles = (await walkFiles(entityDir)).filter((file) => {
+  const allFiles = (await walkFiles(entityDir, ["tv","movies"].includes(libraryId))).filter((file) => {
+    if (["movies", "tv"].includes(libraryId) && guard.blockedFile(file)) return false;
     const lower = file.name.toLowerCase();
     const isNestedAlbumArtwork = libraryId === "music" &&
       path.dirname(String(file.sourcePath || "")) !== path.resolve(entityDir) &&
@@ -1375,6 +1386,18 @@ async function scanSelectedLibraries() {
   const options = getCliOptions();
   const existingIndex = readJsonIfExists(mediaIndexPath) || {};
   const targetLibraries = options.targetLibraries.length ? options.targetLibraries : [...libraryRoots];
+
+  // Reuse existing size/mtime evidence so a new episode doesn't spin up
+  // every disk to inspect thousands of unchanged video headers.
+  knownVideos.clear();
+  for (const library of ["movies","tv"]) {
+    if (!targetLibraries.includes(library)) continue;
+    for (const item of Object.values(existingIndex.libraries?.[library] || {})) {
+      for (const file of Object.values(item.files || {})) {
+        if (file.sourcePath) knownVideos.set(file.sourcePath, file);
+      }
+    }
+  }
 
   const isBulkScan =
     options.isFullScan ||

@@ -69,3 +69,10 @@ Run `docker compose down`. This removes the container but leaves `data` and
 
 Do not publish port 7312 directly to the internet. Use Homestead only on a
 trusted network unless a supported HTTPS remote-access configuration is in use.
+
+### Suspicious download alerts
+
+Movie and TV folders are monitored automatically. To check files before import, map the completed downloads directory into the container read-only, for example
+`/mnt/user/downloads/completed:/downloads/completed:ro`. On Unraid add the mapping to existing containers too. For a native server, set `HOMESTEAD_COMPLETED_DOWNLOADS` to the completed folder and restart. Leave this unset if the folder is unavailable. Do not point it at a drive root or an incomplete download queue.
+
+Owners and admins can review **Activity → Needs attention**. Homestead skips executable names, scripts, shortcuts and archives in the movie and TV index. It checks new and modified videos for Windows executable headers and reads ZIP directory entries without extraction and flags suspicious or unreadable archives. No files are automatically moved or deleted. Acknowledging an alert does not remove the download. These checks do not replace antivirus scanning.

@@ -4,6 +4,8 @@ services:
     volumes:
       - ./media:/media
       - /mnt/user/Movies:/media/movies:ro
+      # Optional completed download alerts (read-only)
+      # - /mnt/user/downloads/completed:/downloads/completed:ro
       - /mnt/user/TV:/media/tv:ro
       - /mnt/user/Music:/media/music:ro
       - /mnt/user/Books:/media/books:ro
