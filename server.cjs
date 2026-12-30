@@ -33,8 +33,6 @@ const requestLifecycle = require("./src/server/request-lifecycle.cjs");
 const { createTVEpisodeService, registerTVEpisodes } = require("./src/server/tv-episodes.cjs");
 const { applyArtwork, registerMediaArtwork } = require("./src/server/media-artwork.cjs");
 const seerrReader = requestLifecycle.createSeerrReader(() => getSeerrConfig());
-const requestImportScanAttempts = new Map();
-const recentImportChecks = new Map();
 const requestImportScanErrors = new Map();
 const {
   SOURCE_PACKS: ADULT_SOURCE_PACKS,
@@ -5564,15 +5562,9 @@ console.log(
 app.get("/api/integrations/seerr/status", handleSeerrStatus);
 app.get("/api/integrations/jellyseerr/status", handleSeerrStatus);
 
-function requestLocalEvidence(req, row) {
-  const index = req.requestMediaIndex ||= homesteadAccess.filterMediaIndex(req, readJsonFile(path.join(dataDir, "media-index.json"), {}));
-  const matches = req.requestMetadataMatches ||= readMetadataMatches();
-  const matchCache = req.requestMatchCache ||= new Map();
-  const fileCache = req.requestFileCache ||= new Map();
-  return requestLifecycle.findOwned(row, Object.values(index?.libraries?.[row.library] || {}),
-    (item) => { if (!matchCache.has(item)) matchCache.set(item, findStoredMetadataMatch(matches, row.library, item)); return matchCache.get(item); },
-    (file) => { if (!fileCache.has(file)) { try { fileCache.set(file, fs.statSync(file).isFile()); } catch { fileCache.set(file, false); } } return fileCache.get(file); });
-}
+const prepareRequestEvidence = require("./src/server/request-evidence.cjs").createRequestEvidence(
+  [path.join(dataDir, "media-index.json"), METADATA_MATCHES_FILE], compactMetadataMatches, findStoredMetadataMatch
+);
 
 registerTVEpisodes(app, {
   access: homesteadAccess,
@@ -5598,29 +5590,22 @@ registerTVEpisodes(app, {
   }),
 });
 
-function reconcileSeerrRequest(req, row, mediaInfo = {}, requestStatus) {
-  const owned = requestLocalEvidence(req, row);
+async function reconcileSeerrRequest(req, row, mediaInfo = {}, requestStatus) {
+  req.requestEvidence ||= prepareRequestEvidence(index => homesteadAccess.filterMediaIndex(req, index));
+  const lookup = await req.requestEvidence;
+  const owned = await lookup(row);
   const scanRunning = row.library === "tv" ? tvScanRunning : movieScanRunning;
   const downloads = [...(mediaInfo.downloadStatus || []), ...(mediaInfo.downloadStatus4k || [])];
   const failedDownload = downloads.find((entry) => /failed|error|warning|importblocked/i.test(`${entry.status || ""} ${entry.trackedDownloadStatus || ""} ${entry.trackedDownloadState || ""}`));
   const attemptedDownload = failedDownload || downloads[0] || {};
   const state = requestLifecycle.lifecycle({ library: row.library, mediaInfo, requestStatus, owned,
     downloads, scan: { running: scanRunning, error: Number(mediaInfo.status) === 5 ? requestImportScanErrors.get(row.library) : "" } });
-  if (state.imported && !owned && homesteadAccess.canAccessLibrary(req, row.library)) {
-    const key = row.library, previous = requestImportScanAttempts.get(key) || 0;
-    const now = Date.now();
-    const identity = JSON.stringify([key, row.tmdbId || row.id, attemptedDownload.downloadId || attemptedDownload.id || mediaInfo.updatedAt]);
-    const pending = key === "tv" ? tvScanTimer : movieScanTimer;
-    if (!pending && !scanRunning && now - previous > 120000 && now >= (recentImportChecks.get(identity) || 0)) {
-      for (const [id, expiry] of recentImportChecks) if (expiry <= now) recentImportChecks.delete(id);
-      recentImportChecks.set(identity, now + 24 * 60 * 60 * 1000);
-      libraryWatchWorkerStatus[key].lastTrigger = "Imported request missing from local index";
-      requestImportScanAttempts.set(key, Date.now());
-      requestImportScanErrors.delete(row.library);
-      // Only the affected library, sharing the existing watcher scan lock.
-      if (row.library === "tv") { clearTimeout(tvScanTimer); runAutomaticTvScan(); }
-      else { clearTimeout(movieScanTimer); runAutomaticMovieScan(); }
-    }
+  // Status reads must never schedule scans. The filesystem watcher handles
+  // imports, and an unmatched provider ID cannot be repaired by rescanning.
+  if (state.imported && !owned && !scanRunning && state.status === "scanning") {
+    state.status = "needs-attention";
+    state.label = requestLifecycle.labels[state.status];
+    state.message = "Provider reports available. Check the local folder and metadata match for this title.";
   }
   return {
     ...row,
@@ -5685,7 +5670,8 @@ function buildSeerrSeasonStates(data = {}) {
 app.get("/api/requests/status", homesteadAccess.requireSession, async (req, res) => {
   const user = homesteadAccess.accessContext(req).user;
   const owns = (row) => row?.requestedByUserId === user?.id || (user?.role === "owner" && !row?.requestedByUserId);
-  const allowed = (library) => homesteadAccess.canAccessLibrary(req, library);
+  const permitted = new Set(requestLifecycle.LIBRARIES.filter(library => homesteadAccess.canAccessLibrary(req, library)));
+  const allowed = library => permitted.has(library);
   const local = readRequests(), rows = [], warnings = [];
   for (const library of requestLifecycle.LIBRARIES) {
     if (!allowed(library)) continue;
@@ -5703,20 +5689,21 @@ app.get("/api/requests/status", homesteadAccess.requireSession, async (req, res)
         return allowed(library) && (user?.role === "owner" || rows.some((own) => own.library === library && String(own.tmdbId) === String(row.media?.tmdbId)));
       });
       // Metadata warms with six workers without delaying queue/status responses.
-      for (const request of remote) {
+      const reconciled = await Promise.all(remote.map(async request => {
           const media = request.media || {};
           const type = (request.type || media.mediaType) === "tv" ? "tv" : "movie";
           const route = `${type}/${media.tmdbId}`;
-          const details = seerrReader.peek(route) || {};
-          seerrReader.warm(route);
+          const details = seerrReader.peek(route, undefined, config) || {};
+          seerrReader.warm(route, config);
           const previous = rows.find((row) => row.library === (type === "tv" ? "tv" : "movies") && String(row.tmdbId) === String(media.tmdbId));
           const row = { library: type === "tv" ? "tv" : "movies", mediaType: type, tmdbId: media.tmdbId,
             title: details.title || details.name || media.title || previous?.title || `TMDB ${media.tmdbId}`,
             poster: details.posterPath || details.poster_path ? `https://image.tmdb.org/t/p/w500${details.posterPath || details.poster_path}` : previous?.poster || "",
             year: String(details.releaseDate || details.firstAirDate || details.release_date || details.first_air_date || '').slice(0, 4),
             createdAt: request.createdAt, source: "seerr", requestStatus: request.status };
-          rows.push(reconcileSeerrRequest(req, row, media, request.status));
-      }
+          return reconcileSeerrRequest(req, row, media, request.status);
+      }));
+      rows.push(...reconciled);
     }
   } catch (error) { warnings.push(error.message || "Seerr status unavailable."); }
   const merged = requestLifecycle.mergeRequests(rows);
@@ -5866,7 +5853,7 @@ app.get("/api/integrations/seerr/media/:mediaType/:tmdbId/status", homesteadAcce
     const row = { library, tmdbId: req.params.tmdbId, title: data.title || data.name, year: String(data.releaseDate || data.firstAirDate || '').slice(0, 4) };
     const requests = data.mediaInfo?.requests || data.requests || [];
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ok: true, lifecycle: reconcileSeerrRequest(req, row, data.mediaInfo || {}, requests[0]?.status), seasons: type === "tv" ? buildSeerrSeasonStates(data) : [] });
+    res.json({ ok: true, lifecycle: await reconcileSeerrRequest(req, row, data.mediaInfo || {}, requests[0]?.status), seasons: type === "tv" ? buildSeerrSeasonStates(data) : [] });
   } catch (error) { res.status(502).json({ ok: false, message: error.message }); }
 });
 
@@ -5875,8 +5862,8 @@ app.get("/api/integrations/seerr/collection/:collectionId", homesteadAccess.requ
   if (!/^\d+$/.test(req.params.collectionId)) return res.status(400).json({ ok: false, message: "Invalid collection ID." });
   try {
     const collection = await seerrReader.json(`collection/${req.params.collectionId}`, 300000);
-    const parts = (collection.parts || []).map((item) => ({ ...item, mediaType: "movie", lifecycle: reconcileSeerrRequest(req,
-      { library: "movies", tmdbId: item.id, title: item.title, year: String(item.releaseDate || item.release_date || '').slice(0, 4) }, item.mediaInfo || {}, item.mediaInfo?.requests?.[0]?.status) }));
+    const parts = await Promise.all((collection.parts || []).map(async (item) => ({ ...item, mediaType: "movie", lifecycle: await reconcileSeerrRequest(req,
+      { library: "movies", tmdbId: item.id, title: item.title, year: String(item.releaseDate || item.release_date || '').slice(0, 4) }, item.mediaInfo || {}, item.mediaInfo?.requests?.[0]?.status) })));
     res.json({ ok: true, collection: { ...collection, parts } });
   } catch (error) { res.status(502).json({ ok: false, message: error.message }); }
 });

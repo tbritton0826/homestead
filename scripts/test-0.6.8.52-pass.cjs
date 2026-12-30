@@ -9,7 +9,7 @@ const next = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"
 const pkg = require(path.join(root, "package.json"));
 const { parseBillOcrText } = require(path.join(root, "src", "server", "bill-recognition.cjs"));
 
-assert.equal(pkg.version, "0.6.8.70");
+assert.equal(pkg.version, "0.6.8.71");
 assert(app.includes('id: "add-bill"') && app.includes("function BillImportModal"), "Bill intake wizard is missing.");
 assert(server.includes('/api/calendar/bill-preview') && server.includes("parseBillOcrText"), "Bill recognition route is missing.");
 const bill = parseBillOcrText("Xfinity\nAmount Due: $142.37\nDue Date September 25, 2026", new Date("2026-09-12T12:00:00"));

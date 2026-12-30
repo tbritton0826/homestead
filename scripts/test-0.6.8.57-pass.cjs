@@ -10,7 +10,7 @@ const app = read("src/App.jsx");
 const worker = read("scripts/library-watch-worker.cjs");
 const musicSource = read("scripts/metadata/fetch-music-metadata.cjs");
 
-assert.equal(pkg.version, "0.6.8.70");
+assert.equal(pkg.version, "0.6.8.71");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.57-pass.cjs"));
 
 // Library watching responds only to actual playable media changes, updates
@@ -19,7 +19,7 @@ assert(worker.includes("const MEDIA_PATTERN = /\\.(mp4|m4v|mov|mkv|avi|webm)$/i"
 assert(worker.includes("const SIDECAR_PATTERN"));
 assert(worker.includes("}, FALLBACK_MS).unref();"));
 assert(!server.includes("refreshLibraryWatchBaseline"));
-assert(server.includes("recentImportChecks.get(identity)"));
+assert(!server.includes("requestImportScanAttempts"));
 assert(server.includes("setTimeout(configureLibraryWatchWorker, 250).unref()"));
 assert(!server.includes("setTimeout(syncMovieLibraryWatchers, 250)"));
 

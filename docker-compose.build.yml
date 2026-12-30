@@ -3,4 +3,4 @@ services:
     build:
       context: .
       args:
-        HOMESTEAD_VERSION: "0.6.8.70"
+        HOMESTEAD_VERSION: "0.6.8.71"
