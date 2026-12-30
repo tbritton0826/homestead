@@ -8876,17 +8876,28 @@ function removeHomesteadMetadataMatch(libraryType, itemOrLocalId) {
   persistHomesteadMetadataMatches(matches);
 }
 
-async function syncHomesteadMetadataMatchesFromServer() {
+async function syncHomesteadMetadataMatchesFromServer(cache) {
   try {
     const localMatches = loadHomesteadMetadataMatches();
-    if (["owner", "admin"].includes(String(window.__homesteadSessionUserRole || ""))) {
-      await fetch("/api/metadata/matches/merge", {
+    const prior = cache?.current;
+    const unchanged = prior && prior.serialized === JSON.stringify(localMatches);
+    const admin = ["owner", "admin"].includes(String(window.__homesteadSessionUserRole || ""));
+    let merged = true;
+    if (admin && !unchanged && Object.keys(localMatches).length) {
+      const result = await fetch("/api/metadata/matches/merge", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
         body: JSON.stringify({ matches: localMatches }),
       }).catch(() => null);
+      merged = result?.ok;
     }
-    const res = await fetch("/api/metadata/matches", { cache: "no-store" });
+    const headers = unchanged ? { "If-None-Match": prior.tag } : {};
+    const res = await fetch("/api/metadata/matches", { headers, cache: "no-store" });
+    const tag = res.headers?.get("etag");
+    if (res.status === 304 && unchanged && tag === prior.tag) {
+      syncHomesteadMetadataMatchesFromServer.lastError = "";
+      return localMatches;
+    }
     const data = await res.json();
 
     if (!res.ok || data.ok === false || !data.matches || typeof data.matches !== "object" || Array.isArray(data.matches)) {
@@ -8900,6 +8911,8 @@ async function syncHomesteadMetadataMatchesFromServer() {
     });
 
     persistHomesteadMetadataMatches(mergedMatches);
+    if (cache) cache.current = merged && tag?.startsWith('W/"hsm1-')
+      ? { tag, serialized: JSON.stringify(loadHomesteadMetadataMatches()) } : null;
     syncHomesteadMetadataMatchesFromServer.lastError = "";
 
     return mergedMatches;
@@ -46450,6 +46463,7 @@ function HomesteadApp({ sessionUser, onLogout }) {
   const [dashboardOpen, setDashboardOpen] = useState(null);
   const [requestedMediaToolPage, setRequestedMediaToolPage] = useState(null);
   const [mediaIndex, setMediaIndex] = useState(null);
+  const matchesCache = useMemo(() => ({ current: null }), [sessionUser?.id, sessionUser?.role]);
   const loadMediaIndex = useMemo(() => createSharedIndexLoader(createIndexReader()), [sessionUser?.id, sessionUser?.role]);
   const [metadataMatchesVersion, setMetadataMatchesVersion] = useState(0);
   const [metadataMatchesLoading, setMetadataMatchesLoading] = useState(true);
@@ -47177,7 +47191,7 @@ function HomesteadApp({ sessionUser, onLogout }) {
   useEffect(() => {
   function handleMetadataMatchUpdated() {
     setMetadataMatchesLoading(true);
-    syncHomesteadMetadataMatchesFromServer().then(() => {
+    syncHomesteadMetadataMatchesFromServer(matchesCache).then(() => {
       setMetadataMatchesError(syncHomesteadMetadataMatchesFromServer.lastError || "");
       setMetadataMatchesLoading(false);
       setMetadataMatchesVersion((value) => value + 1);
@@ -47195,7 +47209,7 @@ function HomesteadApp({ sessionUser, onLogout }) {
       handleMetadataMatchUpdated
     );
   };
-}, []);
+}, [matchesCache]);
 
 useEffect(() => {
   function slugProfileName(value = "") {
@@ -47297,12 +47311,12 @@ useEffect(() => {
 }, []);
   
 useEffect(() => {
-  syncHomesteadMetadataMatchesFromServer().then(() => {
+  syncHomesteadMetadataMatchesFromServer(matchesCache).then(() => {
     setMetadataMatchesError(syncHomesteadMetadataMatchesFromServer.lastError || "");
     setMetadataMatchesLoading(false);
     setMetadataMatchesVersion((value) => value + 1);
   });
-}, []);
+}, [matchesCache]);
 
 useEffect(() => {
   fetch("/api/requests")

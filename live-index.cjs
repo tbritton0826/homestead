@@ -1,9 +1,8 @@
 const downloadGuard = require("./src/server/download-guard.cjs");
-const fs = require("node:fs");
 const path = require("node:path");
 
 // Shared by server-side consumers and the isolated index response worker.
-function createLiveIndex({dataDir, readJsonFile, readSetupConfig, readMetadataMatches}) {
+function createLiveIndex({dataDir, readJsonFile, readSetupConfig, readMetadataMatches, fs = require("node:fs")}) {
 const readJsonIfExists = readJsonFile;
 function resolveCaseInsensitivePath(candidate = "") {
   const normalized = path.normalize(String(candidate || ""));
@@ -237,11 +236,15 @@ function discoverProfilePoster(profileDir = "") {
     "headshot.heif",
   ];
 
+  // All preferred names share the same directory. Avoid walking every
+  // ancestor for each missing candidate, particularly on network storage.
+  let names = [];
+  try { names = fs.readdirSync(profileDir); } catch { /* try subfolders */ }
   for (const name of preferredNames) {
-    const resolved = resolveCaseInsensitivePath(path.join(profileDir, name));
-    if (resolved && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-      return resolved;
-    }
+    const entry = names.includes(name) ? name : names.find(value => value.toLowerCase() === name);
+    if (!entry) continue;
+    const resolved = path.join(profileDir, entry);
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) return resolved;
   }
 
   const candidateFolders = [
@@ -275,7 +278,7 @@ function discoverProfilePoster(profileDir = "") {
 
 function chooseProfilePoster(profileDir = "", ...values) {
   const selected = require("./src/server/profile-import-artwork.cjs").selectedProfileArtwork(profileDir,
-    readJsonIfExists(path.join(profileDir, "metadata.json"), {}));
+    readJsonIfExists(path.join(profileDir, "metadata.json"), {}), "poster", fs);
   if (selected) return "/api/file?path=" + encodeURIComponent(selected.file) + "&v=" + encodeURIComponent(selected.revision);
   for (const value of values) {
     const resolved = resolveProfilePosterCandidate(profileDir, value);

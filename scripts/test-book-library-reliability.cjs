@@ -117,6 +117,28 @@ function cacheFixture({blocked = false, stored = '{}', serverMatches = {}, fail 
   const api = vm.runInNewContext(names.map(name => (name.startsWith('sync') ? 'async ' : '') + source(appSource, name)).join('\n') + ';({loadHomesteadMetadataMatches,persistHomesteadMetadataMatches,syncHomesteadMetadataMatchesFromServer})', context);
   return {api, context, stored: () => value};
 }
+test('unchanged web metadata skips repeat owner migration and JSON decoding', async () => {
+  const {api,context}=cacheFixture({stored:JSON.stringify({'books:one':{localId:'one',title:'Example'}})});
+  context.window.__homesteadSessionUserRole='owner';
+  const calls=[];
+  const tag='W/"hsm1-example"';
+  context.fetch=async (url,options)=>{
+    calls.push(options);
+    if(options.method==='POST') return {ok:true};
+    if(options.headers['If-None-Match']===tag) return {status:304,headers:new Headers({etag:tag})};
+    return {ok:true,headers:new Headers({etag:tag}),json:async()=>({matches:{}})};
+  };
+  const cache={};
+  await api.syncHomesteadMetadataMatchesFromServer(cache);
+  await api.syncHomesteadMetadataMatchesFromServer(cache);
+  assert.equal(api.syncHomesteadMetadataMatchesFromServer.lastError,'');
+  assert.equal(calls.length,3);
+  assert.equal(calls[0].headers.Prefer,'return=minimal');
+  assert.equal(calls[2].headers['If-None-Match'],tag);
+  await api.syncHomesteadMetadataMatchesFromServer({});
+  assert.equal(calls[4].headers['If-None-Match'],undefined);
+});
+
 test('fresh reload with disabled/quota storage renders server matches from memory; failure preserves the last valid set', async () => {
   const matches = {'books:one': {localId: 'one', title: 'Reviewed title', poster: '/chosen.jpg'}};
   for (const blocked of [false, true]) {

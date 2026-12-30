@@ -27,8 +27,8 @@ function applyImportedArtwork(document, record) {
     },
   };
 }
-function selectedProfileArtwork(profileDir, document = {}, role = 'poster') {
-  if (!roles.has(role) || !profileDir || !fs.existsSync(profileDir)) return null;
+function selectedProfileArtwork(profileDir, document = {}, role = 'poster', io = fs) {
+  if (!roles.has(role) || !profileDir || !io.existsSync(profileDir)) return null;
   const metadata = document.metadata || document;
   // Old wizard imports recorded the user's choice without updating poster.
   const records = [...(Array.isArray(metadata.artworkHistory) ? metadata.artworkHistory : []),
@@ -36,15 +36,15 @@ function selectedProfileArtwork(profileDir, document = {}, role = 'poster') {
     .filter(record => artworkRole(record) === role)
     .sort((a, b) => String(b.updatedAt || b.savedAt || '').localeCompare(String(a.updatedAt || a.savedAt || '')));
   records.push({ relativeDestination: metadata[role] }, { relativeDestination: document[role] });
-  const realRoot = fs.realpathSync(profileDir);
+  const realRoot = io.realpathSync(profileDir);
   for (const record of records) {
     const relative = relativeArtwork(record, role);
     if (!relative) continue;
     const file = path.join(profileDir, relative);
     try {
-      const real = fs.realpathSync(file);
+      const real = io.realpathSync(file);
       if (!real.startsWith(realRoot + path.sep)) continue;
-      const stat = fs.statSync(file);
+      const stat = io.statSync(file);
       if (!stat.isFile()) continue;
       return { file, relative, revision: String(stat.mtimeMs) + '-' + stat.size };
     } catch (error) {
