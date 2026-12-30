@@ -266,9 +266,17 @@ function getLibraryDir(libraryId) {
 }
 
 function getLibraryDirs(libraryId) {
-  return []
-    .concat(getLibraryDir(libraryId) || [])
-    .filter(Boolean);
+  const folders = [].concat(getLibraryDir(libraryId) || []).filter(Boolean);
+  if (libraryId !== "movies" && libraryId !== "tv") return folders;
+
+  // Match the watcher even when setup only lists legacy disk mappings.
+  for (const name of [libraryId, libraryId + "-disk1"]) {
+    const root = path.join(mediaRoot, name);
+    if (exists(root) && !folders.some(folder => path.resolve(folder) === path.resolve(root))) {
+      folders.push(root);
+    }
+  }
+  return folders;
 }
 
 const imageExts = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif"];
@@ -1432,6 +1440,10 @@ async function scanSelectedLibraries() {
   for (const libraryId of targetLibraries) {
     const existingLibrary = existingIndex.libraries?.[libraryId] || {};
     const scanned = await scanLibraryWithFolders(libraryId, folderOverride);
+    if (["movies", "tv"].includes(libraryId) && Object.keys(existingLibrary).length &&
+        !Object.keys(scanned).length && !process.argv.slice(2).includes("--allow-empty")) {
+      throw new Error(`Empty ${libraryId} scan. Previous index preserved. Check mounts and folder mappings. Use --allow-empty only to intentionally clear the library.`);
+    }
     const stamped = preserveItemTimestamps(existingLibrary, scanned, now);
 
     index.libraries[libraryId] = stamped;
