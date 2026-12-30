@@ -10,7 +10,7 @@ const app = read("src/App.jsx");
 const worker = read("scripts/library-watch-worker.cjs");
 const musicSource = read("scripts/metadata/fetch-music-metadata.cjs");
 
-assert.equal(pkg.version, "0.6.8.69");
+assert.equal(pkg.version, "0.6.8.70");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.57-pass.cjs"));
 
 // Library watching responds only to actual playable media changes, updates

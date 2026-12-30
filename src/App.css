@@ -38180,3 +38180,13 @@ body .main.public-media-custom-appearance.plugin-host-custom-appearance::before 
   width: 100%;
   text-align: left;
 }
+
+.profile-export { display:flex; justify-content:flex-end; margin-block:10px; }
+.profile-export dialog { width:min(470px,90vw); padding:24px; border:1px solid #64748b75; border-radius:20px; background:#151925; color:#f5f7ff; }
+.profile-export dialog::backdrop { background:#030612b8; }
+.profile-export h2 { margin:0; font-size:1.3rem; }
+.profile-export p { color:#cad3e4; line-height:1.5; }
+.profile-export footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.profile-export iframe { position:absolute; width:1px; height:1px; border:0; opacity:0; pointer-events:none; }
+.profile-export .export-download { background:#5443cc; border-color:#7666ed; }
+.profile-export button:disabled { opacity:.55; }

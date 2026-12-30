@@ -1,3 +1,4 @@
+import ProfileExport from "./components/ProfileExport.jsx";
 import FamilyPlanner from "./components/FamilyPlanner.jsx";
 import { collectionDraftId } from "./utils/collection-draft.js";
 import { getBookReadingProgress } from "./utils/book-progress.js";
@@ -26232,17 +26233,16 @@ function AdultHubPage({
   const [externalRecommendationStatus, setExternalRecommendationStatus] = useState({ celebrities: "loading", performers: "loading" });
   const [recommendationRefresh, setRecommendationRefresh] = useState(0);
   const recommendationPreferences = normalizeAdultRecommendationPreferences(accountPreferences?.adultRecommendations || {});
-  const adultProfiles = mergeAdultProfileSources(
-    collectAdultIndexProfiles(mediaIndex),
-    [
+  const profileSources = [
+    ...collectAdultIndexProfiles(mediaIndex),
     ...people.map((person) => ({
       ...person,
       library: person.library === "girls" ? "personal" : (person.library || "personal"),
     })),
     ...performers.map((person) => ({ ...person, library: "performers" })),
     ...celebrities.map((person) => ({ ...person, library: "celebrities" })),
-    ]
-  );
+  ];
+  const adultProfiles = mergeAdultProfileSources(profileSources);
   const recentlyUpdatedProfiles = getRecentlyUpdatedAdultProfiles(adultProfiles, 6);
   const existingAdultNames = adultProfiles
     .map((profile) => profile.name || profile.displayName || profile.title || "")
@@ -26338,6 +26338,12 @@ function AdultHubPage({
   return (
     <div className="generic-page hub-page adult-hub-page">
       <AdultSectionTabs activeLibrary="adult" setActiveLibrary={setActiveLibrary} setupConfig={{ adultSublibraries: adultConfig?.adultSublibraries || {} }} />
+
+      <ProfileExport sources={profileSources} libraries={adultTabs.map(tab => tab.id)} helpers={{
+        normalizeLibrary:normalizeAdultProfileLibrary,
+        birthday:getProfileBirthdayValue, age:calculateProfileAge, details:getAdultProfileBodyDetails,
+        draft:getInitialProfileFactDraft, fields:DEFAULT_PROFILE_FACT_FIELDS,
+      }} />
 
       <section className="mobile-adult-directory panel">
         <div className="mobile-directory-grid mobile-icon-tab-grid">
