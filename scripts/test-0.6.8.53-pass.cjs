@@ -11,7 +11,7 @@ const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const pkg = require(path.join(root, "package.json"));
 const { parsePersonalScheduleText } = require(path.join(root, "src", "server", "schedule-recognition.cjs"));
 
-assert.equal(pkg.version, "0.6.8.69");
+assert.equal(pkg.version, "0.6.8.70");
 
 assert.match(server, /\/api\/v3\/series/);
 assert.match(server, /sonarrSeriesById/);
