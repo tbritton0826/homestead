@@ -128,7 +128,7 @@ function createLibraryAutoMatch({ stateFile, readIndex, readMatches, writeMatche
   const status = {};
   for (const library of ["music", "books"]) state[library] = { enabled: true, reviews: {}, attempts: {}, ...state[library] };
   const persist = () => { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state)); fs.renameSync(`${stateFile}.tmp`, stateFile); };
-  const currentMatch = (library, item, all = readMatches()) => {
+  const currentMatch = (library, item, all) => {
     const record = all[`${library}:${item.localId}`];
     const resolved = record?.aliasOf ? all[record.aliasOf] : record;
     return resolved?.localId === item.localId && (resolved.providerId || resolved.identifiers?.musicbrainzId || hasManualLock(resolved)) ? resolved : null;
@@ -160,10 +160,16 @@ function createLibraryAutoMatch({ stateFile, readIndex, readMatches, writeMatche
         for (const id of Object.keys(state[library].reviews)) if (!ids.has(id)) { delete state[library].reviews[id]; delete state[library].attempts[id]; }
       }
       status[library].total = entities.length;
+      // A skipped item must not cause a full synchronous metadata read on Unraid.
+      // This snapshot only decides what to search. Never commit a stale snapshot.
+      let matches = entities.length ? readMatches() : {};
       for (const item of entities) {
+        if (status[library].scanned && status[library].scanned % 64 === 0) {
+          await new Promise(resolve => setImmediate(resolve));
+        }
         if (automatic && state[library].enabled === false) break;
         status[library].scanned++;
-        const saved = currentMatch(library, item);
+        const saved = currentMatch(library, item, matches);
         if (saved) { status[library].skipped++; delete state[library].reviews[item.localId]; continue; }
         const fingerprint = crypto.createHash("sha256").update(JSON.stringify(item)).digest("hex");
         const prior = state[library].attempts[item.localId];
@@ -173,11 +179,12 @@ function createLibraryAutoMatch({ stateFile, readIndex, readMatches, writeMatche
           const candidates = identifiable ? await search(item) : [];
           const selection = selectCandidate(item, candidates);
           // Re-read after network I/O so Fix Match saved during this job always wins.
-          if (currentMatch(library, item)) { delete state[library].reviews[item.localId]; continue; }
+          matches = readMatches();
+          if (currentMatch(library, item, matches)) { delete state[library].reviews[item.localId]; continue; }
           if (selection.match) {
-            const all = readMatches();
-            all[`${library}:${item.localId}`] = applyArtwork(makeRecord(library, item, selection.match), all[`${library}:${item.localId}`]?.artworkOverrides || {});
-            writeMatches(all);
+            const key = `${library}:${item.localId}`;
+            matches[key] = applyArtwork(makeRecord(library, item, selection.match), matches[key]?.artworkOverrides || {});
+            writeMatches(matches);
             status[library].matched++;
             delete state[library].reviews[item.localId];
             if (library === "music" && item.kind === "artist" && linkArtist) {

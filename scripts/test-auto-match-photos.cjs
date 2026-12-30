@@ -49,6 +49,23 @@ async function lifecycle() {
     const index = { libraries: { books: { b: { id: book.localId, name: book.title, metadata: { author: "Richard Castle" }, files: [{ type: "ebook", path: "/media/books/Richard Castle/High Heat/book.epub" }] } } } };
     const config = { stateFile: path.join(temporary, "state.json"), readIndex: () => index, readMatches: () => structuredClone(matches), writeMatches: (next) => { matches = next; },
       searchBooks: async () => { searches++; return results; }, searchMusic: async () => [] };
+    const large = { libraries: { books: {} } };
+    for (let i = 0; i < 346; i++) {
+      large.libraries.books[i] = { ...index.libraries.books.b, id: 'book-' + i };
+    }
+    const rows = buildEntities('books', large);
+    assert.equal(rows.length, 346);
+    const saved = Object.fromEntries(rows.map(item => ['books:' + item.localId, {localId:item.localId, providerId:'test'}]));
+    let reads = 0, yielded = false, writes = 0;
+    const bulk = createLibraryAutoMatch({...config, stateFile:path.join(temporary,'bulk.json'),
+      readIndex:()=>large, readMatches:()=>{ reads++; return saved; }, writeMatches:()=>{writes++;}});
+    setImmediate(()=>{yielded=true;});
+    await bulk.run('books', {automatic:true});
+    assert.equal(reads,1,'one snapshot for the entire already matched library');
+    assert.equal(yielded,true,'HTTP requests can run between batches');
+    assert.equal(bulk.getStatus('books').skipped,346);
+    assert.equal(writes,0);
+    assert.equal(searches,0);
     let service = createLibraryAutoMatch(config);
     await service.run("books");
     assert.equal(Object.keys(matches).length, 0);

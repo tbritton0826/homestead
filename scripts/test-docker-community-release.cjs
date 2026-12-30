@@ -12,7 +12,7 @@ const workflow = read(".github", "workflows", "docker-publish.yml");
 const profile = read("community-apps-repository", "ca_profile.xml");
 const template = read("community-apps-repository", "templates", "homestead.xml");
 
-assert.equal(pkg.version, "0.6.8.68");
+assert.equal(pkg.version, "0.6.8.69");
 assert.match(dockerfile, /ARG HOMESTEAD_VERSION=0\.6\.8\.68/);
 assert.match(dockerfile, /HOMESTEAD_DATA_DIR=\/app\/data/);
 assert.match(dockerfile, /npm prune --omit=dev/);
