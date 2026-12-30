@@ -1,3 +1,4 @@
+const downloadGuard = require("./src/server/download-guard.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -494,6 +495,16 @@ function buildLiveMediaIndex() {
   const libraries = {
     ...(index.libraries || {}),
   };
+  // Also protect existing installations before the first post-upgrade rescan.
+  for (const library of ["movies", "tv"]) {
+    for (const item of Object.values(libraries[library] || {})) {
+      if (!Array.isArray(item?.files)) continue;
+      const safe = item.files.filter(file => !downloadGuard.blockedFile(file));
+      if (safe.length === item.files.length) continue;
+      item.files = safe;
+      if (item.counts) item.counts.total = safe.length;
+    }
+  }
   libraries.books = scanNestedBooksLibrary(libraries.books || {});
 
   for (const libraryType of [

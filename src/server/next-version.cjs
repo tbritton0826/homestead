@@ -1,3 +1,4 @@
+const downloadGuard = require("./download-guard.cjs");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -262,7 +263,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
     const configuredOrigin = String(process.env.HOMESTEAD_PUBLIC_ORIGIN || setup.network?.publicOrigin || "").replace(/\/$/, "");
     const subscription = subscriptionService.status();
     res.json({ ok: true, platform: {
-      version: "0.6.8.71",
+      version: "0.6.8.72",
       profileDestinationVersion: 2,
       edition: subscription.tier,
       installationId: String(process.env.HOMESTEAD_INSTALLATION_ID || ""),
@@ -625,6 +626,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
       if (state.authEnabled && !access.user) return res.status(401).send("Sign in to Homestead.");
       let decodedPath = String(req.path || "");
       try { decodedPath = decodeURIComponent(decodedPath); } catch { return res.status(400).send("Invalid media path."); }
+      if (downloadGuard.blockedName(decodedPath) || (downloadGuard.archive.test(decodedPath) && /\/(?:movies|tv|tvshows)(?:[-/]|$)/i.test(decodedPath))) return res.status(403).send("Blocked media file.");
       const allow = () => authorizePlayback(req, res, next, decodedPath);
       const rootLibrary = decodedPath.match(/^\/([^/]+)(?:\/|$)/)?.[1] || "";
       if (rootLibrary && !subscriptionService.allowsLibrary(rootLibrary)) return res.status(402).send("Your Homestead plan does not include this library.");
@@ -652,6 +654,7 @@ function registerNextVersionRoutes({ app, express, dataDir, readSetupConfig, wri
       if (state.authEnabled && !access.user) return res.status(401).send("Sign in to Homestead.");
       let requested = String(req.query?.path || "").replaceAll("\\", "/").toLowerCase();
       try { requested = decodeURIComponent(requested); } catch { return res.status(400).send("Invalid file path."); }
+      if (downloadGuard.blockedName(requested) || (downloadGuard.archive.test(requested) && /\/(?:movies|tv|tvshows)(?:[-/]|$)/i.test(requested))) return res.status(403).send("Blocked media file.");
       const allow = () => authorizePlayback(req, res, next, requested);
       const standardMatch = requested.match(/\/(movies|tvshows|tv|books|music|youtube|photos|livetv|family)(?:\/|$)/i);
       if (standardMatch && !subscriptionService.allowsLibrary(standardMatch[1])) return res.status(402).send("Your Homestead plan does not include this library.");

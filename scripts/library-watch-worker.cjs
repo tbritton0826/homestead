@@ -1,7 +1,9 @@
 const fs = require("fs");
 const path = require("path");
 
+const guard = require("../src/server/download-guard.cjs");
 const state = {
+  downloads: { roots: [], watchers: new Map(), snapshot: new Map() },
   movies: { roots: [], watchers: new Map(), snapshot: new Map() },
   tv: { roots: [], watchers: new Map(), snapshot: new Map() },
 };
@@ -12,6 +14,10 @@ const MEDIA_PATTERN = /\.(mp4|m4v|mov|mkv|avi|webm)$/i;
 const SIDECAR_PATTERN = /\.(?:jpe?g|png|webp|avif|gif|json|nfo|xml|srt|ass|sub|idx|tmp|part)$/i;
 
 const temporary = name => /^(?:\._|\.~|~\$)/.test(name);
+
+function suspicious(name) {
+  return guard.blockedName(name) || guard.archive.test(name);
+}
 
 function send(message) {
   if (process.connected) process.send(message);
@@ -54,7 +60,7 @@ function watch(library, folder) {
         return;
       }
       if (SIDECAR_PATTERN.test(name) || temporary(name)) return;
-      if (!name || event === "rename" || MEDIA_PATTERN.test(name))
+      if (!name || event === "rename" || suspicious(name) || MEDIA_PATTERN.test(name))
         queuePath(library, name ? path.join(folder, name) : folder);
     });
     watcher.on("error", error => {
@@ -75,9 +81,16 @@ function watch(library, folder) {
 async function reconcile(library, paths, source) {
   const target = state[library];
   const started = Date.now();
+  const alerts = [];
   const full = source !== "filesystem";
+  const titles = new Set();
   let changed = 0, first = "";
   function record(file) {
+    const base = target.roots.find(dir => file.startsWith(dir + path.sep));
+    if (base) {
+      const parts = path.relative(base, file).split(path.sep);
+      if (parts.length > 1) titles.add(parts[0]);
+    }
     changed++;
     first ||= path.basename(file).replace(/[\x00-\x1f]/g, " ");
   }
@@ -98,11 +111,26 @@ async function reconcile(library, paths, source) {
           directories.add(current);
           watch(library, current);
           for (const entry of await fs.promises.readdir(current, { withFileTypes: true })) {
-            if (!temporary(entry.name) && (entry.isDirectory() || MEDIA_PATTERN.test(entry.name)))
+            if (entry.isDirectory() || suspicious(entry.name) || (!temporary(entry.name) && MEDIA_PATTERN.test(entry.name)))
               pending.push(path.join(current, entry.name));
           }
+        } else if (stat.isFile() && suspicious(current)) {
+          const signature = stat.size + ":" + stat.mtimeMs;
+          const reason = await guard.inspect(current, stat.size);
+          const base = target.roots.find(dir => current.startsWith(dir + path.sep));
+          if (reason && (library !== "downloads" || reason !== "Archive in video library")) {
+            alerts.push(guard.alertFor(library, path.relative(base || root, current) || path.basename(current), signature, reason));
+          }
         } else if (stat.isFile() && MEDIA_PATTERN.test(current)) {
-          found.set(current, stat.size + ":" + stat.mtimeMs);
+          const signature = stat.size + ":" + stat.mtimeMs;
+          const changedVideo = target.snapshot.get(current) !== signature;
+          if (changedVideo && (library === "downloads" || source !== "startup") && await guard.executableHeader(current)) {
+            const base = target.roots.find(dir => current.startsWith(dir + path.sep));
+            alerts.push(guard.alertFor(library, path.relative(base || root, current) || path.basename(current),
+              signature, "Windows executable header in a video file"));
+            continue;
+          }
+          found.set(current, signature);
         }
       } catch (error) {
         if (!["ENOENT", "ENOTDIR"].includes(error.code) || target.roots.includes(current))
@@ -132,13 +160,14 @@ async function reconcile(library, paths, source) {
       target.snapshot.set(file, signature);
     }
   }
+  if (alerts.length) send({ type: "download-alerts", library, alerts });
   const status = { type: "status", library, watchedDirectoryCount: target.watchers.size,
     directoryCount: target.directories.size, snapshotItems: target.snapshot.size,
     state: target.watchers.size < target.directories.size ? "partial" : "watching",
     source, durationMs: Date.now() - started, fallbackMs: FALLBACK_MS };
-  if (changed && source !== "startup") {
+  if (library !== "downloads" && changed && source !== "startup") {
     status.lastReason = source + ": " + changed + " media changes, first: " + first;
-    send({ type: "change", library, reason: status.lastReason });
+    send({ type: "change", library, titles: [...titles], reason: status.lastReason });
   }
   send(status);
 }

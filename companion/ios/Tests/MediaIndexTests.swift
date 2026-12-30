@@ -2,6 +2,23 @@ import XCTest
 @testable import HomesteadModels
 
 final class MediaIndexTests: XCTestCase {
+    func testLibraryDeltaRetainsOnlyCurrentVersionsAndAuthorizations() throws {
+        let token = IndexValue.string(String(repeating: "a", count: 43))
+        let previous = IndexValue.object([
+            "versions": .object(["movies": token, "personal": token]),
+            "libraries": .object(["movies": .object(["title": .string("Old")]), "personal": .object([:])])
+        ])
+        let delta = IndexValue.object([
+            "versions": .object(["movies": token, "tv": token]),
+            "libraries": .object(["tv": .object(["title": .string("New")])])
+        ])
+        XCTAssertThrowsError(try delta.mergingLibraries(from: nil))
+        let merged = try delta.mergingLibraries(from: previous)
+        XCTAssertNil(merged["libraries"]?["personal"])
+        XCTAssertEqual(merged["libraries"]?["movies"]?["title"]?.text, "Old")
+        XCTAssertEqual(merged["libraries"]?["tv"]?["title"]?.text, "New")
+    }
+
     func testSavedMetadataEnrichesOnlyIndexedMoviesAndResolvesAliases() throws {
         let root = try JSONDecoder().decode(IndexValue.self, from: Data(#"{"movies":{"one":{"id":"one","title":"Film"}}}"#.utf8))
         let matches = try JSONDecoder().decode(IndexValue.self, from: Data(#"{"movies:one":{"aliasOf":"movies:canonical"},"movies:canonical":{"description":"Saved synopsis","poster":"https://image.tmdb.org/t/p/w500/test.jpg","year":2025},"movies:inaccessible":{"description":"Not in this account"}}"#.utf8))

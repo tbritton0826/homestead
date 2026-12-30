@@ -12,7 +12,7 @@ const metadata = fs.readFileSync(path.join(root, "scripts", "metadata", "fetch-a
 const { DEFAULT_ADULT_SOURCES } = require(path.join(root, "scripts", "metadata", "adult-sources.cjs"));
 const pkg = require(path.join(root, "package.json"));
 
-assert.equal(pkg.version, "0.6.8.71");
+assert.equal(pkg.version, "0.6.8.72");
 
 const posterStart = app.indexOf("const rawCandidates = [", app.indexOf("function getProfilePosterCandidates"));
 const posterEnd = app.indexOf("];", posterStart);

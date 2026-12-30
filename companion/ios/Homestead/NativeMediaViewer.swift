@@ -168,6 +168,9 @@ import ImageIO
                     let response: BasicResponse = try await client.request("api/account/playback", method: "PUT", body: body, timeout: 5)
                     if !response.ok { throw CompanionError.message("Save failed") }
                     syncMessage = nil
+                    if stopped && pending == nil {
+                        NotificationCenter.default.post(name: .homesteadPlaybackSaved, object: client)
+                    }
                 } catch { syncMessage = "Position could not sync. Check the server connection." }
             }
             saving = false

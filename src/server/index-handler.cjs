@@ -37,6 +37,8 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
             res.set('Cache-Control','private, no-store');
             res.vary('Accept-Encoding');
             res.vary('X-Homestead-Index');
+            res.vary('X-Homestead-Libraries');
+            if (data.mobile) res.set('X-Homestead-Index','2');
             res.type('application/json');
             if (data.tag) res.set('ETag',data.tag);
             if (data.unchanged) res.status(304).end();
@@ -56,7 +58,9 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
       current.on('message',receive).once('error',fail).once('exit',exited);
       try {
         current.postMessage({setup:{folderMappings:setup.folderMappings,mediaRoot:setup.mediaRoot},
-          conditional:req.headers['x-homestead-index']==='1', validator:req.headers['if-none-match'],
+          mobile:req.headers['x-homestead-index']==='2',
+          known:req.headers['x-homestead-libraries'] || '',
+          conditional:['1','2'].includes(req.headers['x-homestead-index']), validator:req.headers['if-none-match'],
           gzip:Boolean(req.acceptsEncodings('gzip'))});
       } catch (error) { fail(error); }
     });

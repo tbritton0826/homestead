@@ -55,6 +55,7 @@ async function test() {
     fs.rmSync(dir,{recursive:true});
     await waitFor(() => statuses.at(-1).snapshotItems === 0);
     assert.equal(changes.length,3);
+    for (const change of changes) assert.deepEqual(change.titles, ["season"]);
     console.log("Watcher burst, sidecars, replacement, fallback and removal passed");
   } finally {
     worker.kill();

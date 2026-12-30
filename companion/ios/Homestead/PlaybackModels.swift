@@ -13,7 +13,40 @@ struct PlaybackHistory: Decodable {
     let userId: String
     let entries: [String: PlaybackPosition]
 }
+struct ContinueCatalog: Sendable {
+    var byKey: [String: ProfileMediaFile] = [:]
+    var artwork: [String: String] = [:]
+
+    func matches(_ history: PlaybackHistory) -> [(ProfileMediaFile, PlaybackPosition)] {
+        history.entries.compactMap { key, position -> (ProfileMediaFile, PlaybackPosition)? in
+            guard let file = byKey[key], !position.completed, position.position.isFinite,
+                  position.duration.isFinite, position.position > 0, position.position < position.duration else { return nil }
+            return (file, position)
+        }.sorted { $0.1.updatedAt > $1.1.updatedAt }
+    }
+}
+
 enum PlaybackCatalog {
+    static func continueCatalog(_ index: IndexValue, includeAdult: Bool) throws -> ContinueCatalog {
+        let libraries = index["libraries"] ?? index
+        let keys = MediaCategory.allCases.flatMap(\.aliases) + (includeAdult ? ["personal", "girls", "performers", "celebrities", "adultPhotos", "adultVideos"] : [])
+        var result = ContinueCatalog()
+        var seen = Set<String>()
+        for name in keys {
+            guard let library = libraries[name] else { continue }
+            let rows = library.list.isEmpty ? Array(library.fields.values) : library.list
+            for row in rows {
+                try Task.checkCancellation()
+                let poster = ProfilePresentation.artwork(row, key: "poster") ?? ProfilePresentation.artwork(row, key: "headshot")
+                for file in files(row, includeBooks: name == "books" || name == "audiobooks") where file.playable && seen.insert(file.path).inserted {
+                    result.byKey[key(file)] = file
+                    result.artwork[file.path] = poster
+                }
+            }
+        }
+        return result
+    }
+
     static func compatibilityURL(for file: ProfileMediaFile, server: URL) -> URL? {
         guard file.video, !file.audio,
               let direct = ProfileMediaFile.url(path: file.path, server: server, preview: false),

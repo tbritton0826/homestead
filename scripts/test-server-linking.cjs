@@ -124,7 +124,12 @@ test('account/server linking lifecycle over HTTP with persistent identities and 
       const purchase=crypto.randomUUID();
       await pool.query("INSERT INTO customer_transactions(id,customer_id,plan_id,provider,external_payment_id,amount,currency,status,plan_snapshot) VALUES($1,$2,'pro-none-v2','stripe','pi_fixture_lifetime',24999,'usd','paid','{}')",[purchase,a.id]);
       await pool.query("INSERT INTO customer_licenses(id,customer_id,plan_id,purchase_id,features,status) VALUES($1,$2,'pro-none-v2',$3,'[]','active')",[crypto.randomUUID(),a.id,purchase]);
-      await local.refresh();assert.equal(subscription.status().tier,'pro');assert.ok(Date.parse(local.status().expiresAt)-clock<=86400000);
+      await local.refresh();assert.equal(subscription.status().tier,'pro');
+      // Compare the actual grant interval. The previous test's clock can precede issuance.
+      const {token,publicKey}=local.license();
+      const grant=verifyLicenseToken(token,publicKey);
+      assert.equal(grant.expiresAt-grant.notBefore,86400);
+      assert.equal(Date.parse(local.status().expiresAt),grant.expiresAt*1000);
     });
     await t.test('an active lease copied to a different installation or signing service is ignored',async()=>{
       assert.ok(local.license(),'the source installation must still hold an active grant');

@@ -82,6 +82,7 @@ struct SavedSessionCookie: Codable {
 
 extension Notification.Name {
     static let homesteadPetChanged = Notification.Name("Homestead.petChanged")
+    static let homesteadPlaybackSaved = Notification.Name("Homestead.playbackSaved")
     static let homesteadConnectionRecovered = Notification.Name("Homestead.connectionRecovered")
     static let homesteadProfileRefreshed = Notification.Name("Homestead.profileRefreshed")
 }
