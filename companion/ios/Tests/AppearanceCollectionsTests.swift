@@ -5,6 +5,15 @@ final class AppearanceCollectionsTests: XCTestCase {
     private func value(_ json: String) throws -> IndexValue {
         try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8))
     }
+    func testLibraryStudioScopesAreIndependent() throws {
+        let payload = ##"{"ok":true,"config":{"pages":{"tv:studio":{"homeStudio":{"layout":"list"}},"books:studio":{"homeStudio":{"layout":"carousel"}}}}}"##
+        let response = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(payload.utf8))
+        XCTAssertEqual(response.design(for: "tv").layout, "list")
+        XCTAssertEqual(response.design(for: "books").layout, "carousel")
+        XCTAssertNil(response.design(for: "movies").layout)
+        XCTAssertNil(response.design.layout)
+    }
+
     func testMovieStudioScope() throws {
         let moviesJSON = ##"{"ok":true,"config":{"pages":{"movies:studio":{"homeStudio":{"layout":"list","showTitle":false,"showOverview":true,"showYear":true,"titleSize":17,"spacing":16}}}}}"##
         let response = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(moviesJSON.utf8))
@@ -64,6 +73,18 @@ final class AppearanceCollectionsTests: XCTestCase {
         XCTAssertEqual(groups[0].items.map(\.id), ["movies:b", "movies:a"])
         XCTAssertTrue(groups[0].items.allSatisfy { $0.files.isEmpty })
     }
+    func testStarWarsSuggestionMatchesVisibleTitlesAndRespectsDismissal() throws {
+        let media = try MediaIndex(root: value(#"{"movies":{"a":{"id":"a","title":"Star Wars (1977)"},"b":{"id":"b","title":"Star Warsmith"}}}"#)).items
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Homestead/shared-collection-presets.json")
+        let seeds = try JSONDecoder().decode([IndexValue].self, from: Data(contentsOf: url))
+        let results = SharedCollectionCatalog.suggestions(media: media, seeds: seeds, saved: [], custom: [], dismissed: [])
+        let group = try XCTUnwrap(results.first { $0.id == "star-wars" })
+        XCTAssertEqual(group.items.map(\.id), ["movies:a"])
+        XCTAssertTrue(SharedCollectionCatalog.suggestions(media: media, seeds: seeds, saved: [], custom: [], dismissed: ["star-wars"]).allSatisfy { $0.id != group.id })
+        XCTAssertTrue(SharedCollectionCatalog.suggestions(media: media, seeds: seeds, saved: [group], custom: [], dismissed: []).allSatisfy { $0.id != group.id })
+    }
+
     func testSmartExactMatchAndAppearanceOverride() throws {
         let media = try MediaIndex(root: value(#"{"tv":{"a":{"id":"a","title":"Arrow (2012)"},"b":{"id":"b","title":"Broken Arrow"}}}"#)).items
         let seeds = try value(#"[{"id":"arrowverse","name":"Arrowverse","exactTerms":["Arrow"]}]"#).list

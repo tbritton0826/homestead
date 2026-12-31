@@ -360,6 +360,11 @@ private struct NativeFamilyPage: View {
 struct NativeFamilyRecordDetails: View {
     let record: FamilyRecord
     let client: HomesteadClient
+    @Environment(\.dynamicTypeSize) private var size
+    private var profileLayout: AnyLayout {
+        size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) :
+            AnyLayout(HStackLayout(spacing: 16))
+    }
     @State private var tab = "Overview"
     @State private var viewing: ProfileMediaFile?
     @State private var document: ProfileMediaFile?
@@ -370,9 +375,12 @@ struct NativeFamilyRecordDetails: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let banner = record.banner { NativeArtwork(path: banner, client: client).frame(height: 190).clipShape(RoundedRectangle(cornerRadius: 18)) }
-                HStack {
-                    NativeArtwork(path: record.poster, client: client, symbol: "person").frame(width: 100, height: 145).clipShape(RoundedRectangle(cornerRadius: 14))
-                    VStack(alignment: .leading) { Text(record.title).font(.title.bold()); Text(record.subtitle).foregroundStyle(.secondary) }
+                profileLayout {
+                    NativeArtwork(path: record.poster, client: client, symbol: record.library == "pets" ? "pawprint" : "person").frame(width: 100, height: 145).clipShape(RoundedRectangle(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(record.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        if !record.subtitle.isEmpty { Text(record.subtitle).foregroundStyle(.secondary) }
+                    }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -410,7 +418,7 @@ struct NativeFamilyRecordDetails: View {
                     if fields.isEmpty { Text("No \(tab.lowercased()) recorded.").foregroundStyle(.secondary) }
                 }
             }.padding()
-        }.homesteadCanvas().navigationTitle(record.title).navigationBarTitleDisplayMode(.inline).toolbar(.visible, for: .navigationBar)
+        }.homesteadCanvas().navigationTitle(record.library == "pets" ? "" : record.title).navigationBarTitleDisplayMode(.inline).toolbar(.visible, for: .navigationBar)
             .fullScreenCover(item: $viewing) { NativeMediaViewer(initial: $0, files: record.files, client: client) }
             .sheet(item: $document) { file in
                 if file.fileExtension == "epub" {

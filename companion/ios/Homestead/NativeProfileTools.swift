@@ -21,7 +21,7 @@ struct NativeProfileAppearance: View {
                 } footer: {
                     Text("Saved for this profile and account on this device. Theme, accent, and surfaces inherit your app appearance settings.")
                 }
-            }.homesteadCanvas().navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+            }.homesteadCanvas().navigationTitle("Appearance Studio").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }

@@ -30,6 +30,7 @@ extension MediaItem {
 struct TitleBanner: View {
     let item: MediaItem
     let client: HomesteadClient?
+    let brightness: Double
     let photo: UIImage?
     let poster: UIImage?
     @AppStorage private var mode: String
@@ -38,7 +39,8 @@ struct TitleBanner: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(item: MediaItem, client: HomesteadClient?, photo: UIImage?, poster: UIImage?, key: String) {
+    init(item: MediaItem, client: HomesteadClient?, photo: UIImage?, poster: UIImage?, key: String, brightness: Double = 1) {
+        self.brightness = brightness
         self.item = item
         self.client = client
         self.photo = photo
@@ -91,6 +93,7 @@ struct TitleBanner: View {
                         }
                     }.frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 }.aspectRatio(16 / 9, contentMode: .fit)
+                    .brightness(brightness - 1)
                     .clipShape(RoundedRectangle(cornerRadius: 20)).accessibilityHidden(true)
             }
         }

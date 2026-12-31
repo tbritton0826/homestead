@@ -52,7 +52,7 @@ test('Media library loading uses one root overlay and package includes executabl
     assert.ok(manifest.includes('"' + file + '"'), file);
   }
   const project = fs.readFileSync(path.join(root, 'Homestead.xcodeproj', 'project.pbxproj'), 'utf8');
-  assert.equal((project.match(/MARKETING_VERSION = 3\.26;/g) || []).length, 2);
+  assert.equal((project.match(/MARKETING_VERSION = 3\.27;/g) || []).length, 2);
   assert.ok(fs.existsSync(path.join(root, 'Tests', 'ReliabilityTests.swift')));
 });
 
@@ -102,4 +102,16 @@ test('video compatibility uses the existing authorized file identity and sub-sec
   assert.match(viewer, /retry\(active, client: client, compatibility: true\)/);
   assert.match(source('MediaDetailModels.swift'), /resume\.isFinite && resume >= 1/);
   assert.match(source('PlaybackModels.swift'), /ProfileMediaFile\.url\(path: file\.path, server: server, preview: false\)/);
+});
+
+test('Home defers the empty Continue spinner to the initial library overlay', () => {
+  assert.match(source('CompanionTabs.swift'), /libraryLoading: MediaLoadingPresentation\.showsOverlay/);
+  assert.match(source('ContinueWatching.swift'), /if !libraryLoading \{ ProgressView/);
+});
+
+test('Pet details show one profile title and keep a pet-specific artwork fallback', () => {
+  const details = source('FamilyLibraryView.swift').split('struct NativeFamilyRecordDetails: View')[1];
+  assert.match(details, /navigationTitle\(record\.library == "pets" \? "" : record\.title\)/);
+  assert.match(details, /Text\(record\.title\)\.font\(\.title2\.bold\(\)\)/);
+  assert.match(details, /record\.library == "pets" \? "pawprint"/);
 });

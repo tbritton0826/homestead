@@ -37,6 +37,23 @@ enum SharedCollectionCatalog {
             item.category.rawValue == library && id.map { item.identities.contains($0) || item.id == library + ":" + $0 } == true
         }
     }
+    static func suggestions(media: [MediaItem], seeds: [IndexValue], saved: [SharedMediaCollection],
+                            custom: [IndexValue], dismissed: Set<String>) -> [SharedMediaCollection] {
+        let ids = Set(seeds.compactMap { $0["id"]?.text } + media.flatMap(\.collectionNames).map {
+            normalized($0).replacingOccurrences(of: " ", with: "-")
+        })
+        let candidates = build(media: media.filter { [.movies,.tv,.books].contains($0.category) },
+            custom: [], seeds: seeds, orders: ids.map { .object(["collectionId": .string($0)]) }, appearances: [])
+        let excluded = dismissed.union(saved.map(\.serverID)).union(custom.compactMap { $0["generatedCollectionId"]?.text })
+        let existing = saved.map { Set($0.items.map(\.id)) }
+        let names = Set(saved.map { normalized($0.title) })
+        return candidates.filter { group in
+            guard !excluded.contains(group.id), !names.contains(normalized(group.title)) else { return false }
+            let members = Set(group.items.map(\.id))
+            return !members.isEmpty && !existing.contains { members.isSubset(of: $0) }
+        }
+    }
+
     static func build(media: [MediaItem], custom: [IndexValue], seeds: [IndexValue], orders: [IndexValue], appearances: [IndexValue]) -> [SharedMediaCollection] {
         var groups: [String: SharedMediaCollection] = [:]
         let savedGroupIDs = Set((orders + appearances).compactMap { $0["collectionId"]?.text })

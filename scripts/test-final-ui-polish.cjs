@@ -123,11 +123,11 @@ test('atomic collection save and read preserve artwork, identity, specials and e
   const dir = temporary(t), app = express(); app.use(express.json());
   const getCustomCollectionPath = id => ({ safeId: id, filePath: path.join(dir, id + '.json') });
   const access = { requireAdmin: (req, res, next) => req.headers['x-read-only'] ? res.sendStatus(403) : next(), accessContext: () => ({ user: {} }), canAccessLibrary: (req, library) => library !== 'books' || req.headers['x-books'] !== 'disabled' };
-  const context = { app, fs, path, homesteadAccess: access, getCustomCollectionPath, getCollectionWatchOrderPath: getCustomCollectionPath,
+  const context = { require, app, fs, path, homesteadAccess: access, getCustomCollectionPath, getCollectionWatchOrderPath: getCustomCollectionPath,
     readJsonFile: (file, fallback) => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : fallback,
     writeJsonFile: (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); }, console };
   const functions = ['sanitizeCustomCollectionId', 'normalizeCustomCollectionItem', 'normalizeCustomCollectionPayload', 'normalizeCollectionDraftOrder', 'reconcileCollectionOrderMembership'].map(name => source(name, serverSource)).join('\n');
-  const save = serverSource.slice(serverSource.indexOf('app.post("/api/collections/custom"'), serverSource.indexOf('app.delete("/api/collections/custom/'));
+  const save = serverSource.slice(serverSource.indexOf('app.post("/api/collections/suggestions/apply"'), serverSource.indexOf('app.delete("/api/collections/custom/'));
   const get = serverSource.slice(serverSource.indexOf('app.get("/api/collections/watch-order/:collectionId"'), serverSource.indexOf('app.post("/api/collections/watch-order/import"'));
   vm.runInNewContext(functions + '\n' + save + '\n' + get, context);
   const url = await listen(t, app);
@@ -140,6 +140,21 @@ test('atomic collection save and read preserve artwork, identity, specials and e
   assert.equal(saved.id, original.id); assert.equal(saved.createdAt, original.createdAt); assert.equal(saved.poster, original.poster); assert.equal(saved.banner, original.banner);
   const read = (await (await fetch(url + '/api/collections/watch-order/' + saved.id)).json()).order;
   assert.deepEqual(read.sections[0].items[0].episodes, [3, 1]); assert.equal(read.sections[0].items[0].season, 0);
+  const separate = {...saved, id:'separate'};
+  context.writeJsonFile(getCustomCollectionPath(separate.id).filePath, separate);
+  const apply = (body,headers={})=>fetch(url+'/api/collections/suggestions/apply',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+  const movie={library:'movies',sourceId:'movie',title:'Added movie'};
+  const fresh=await apply({name:'Star Wars',suggestion:'star-wars',items:[movie]});
+  assert.equal(fresh.status,200);
+  const append={target:separate.id,items:[movie,movie]};
+  assert.equal((await apply(append,{'x-read-only':'1'})).status,403);
+  assert.equal((await apply({target:separate.id,items:[{...movie,library:'books'}]},{'x-books':'disabled'})).status,403);
+  for(let i=0;i<2;i++) assert.equal((await apply(append)).status,200);
+  const current=context.readJsonFile(getCustomCollectionPath(separate.id).filePath);
+  assert.equal(current.items.length,separate.items.length+1);
+  assert.deepEqual(current.watchOrder.sections[0].items[0].episodes,[3,1]);
+  assert.equal(current.poster,separate.poster);
+  assert.equal(current.watchOrder.sections[0].items.at(-1).sourceId,'movie');
   const changed = await request({ id: saved.id, items: [{ library: 'movies', sourceId: 'movie', title: 'Added movie' }], watchOrder: saved.watchOrder });
   assert.equal(changed.status, 200);
   const changedOrder = (await changed.json()).collection.watchOrder;

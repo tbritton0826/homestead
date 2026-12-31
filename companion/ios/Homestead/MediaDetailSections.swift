@@ -3,6 +3,7 @@ import SwiftUI
 struct MoviePlayAction: View {
     let item: MediaItem
     let client: HomesteadClient?
+    var compact = false
     @State private var choosingVersion = false
     @State private var viewing: ProfileMediaFile?
     private var versions: [ProfileMediaFile] { MediaDetailCatalog.movieVersions(item.files) }
@@ -10,7 +11,7 @@ struct MoviePlayAction: View {
         Button {
             if versions.count == 1 { viewing = versions.first } else { choosingVersion = true }
         } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 44) }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.borderedProminent).controlSize(compact ? .regular : .large)
             .disabled(versions.isEmpty || client == nil)
             .sheet(isPresented: $choosingVersion, onDismiss: {
                 if let file = pendingVersion { pendingVersion = nil; viewing = file }
@@ -60,15 +61,16 @@ private struct VersionSelectionCard: View {
 struct MediaFeatureDetails: View {
     let item: MediaItem
     let client: HomesteadClient?
+    var style = DetailStyle()
     @State private var live: MediaDetailSnapshot?
     @State private var loading = false
     @State private var error: String?
     private var detail: MediaDetailSnapshot { live ?? item.detail }
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if item.category == .movies { MoviePlayAction(item: item, client: client) }
-            if !item.overview.isEmpty { Text(item.overview).foregroundStyle(.secondary) }
-            if item.category == .tv { NativeTVEpisodes(item: item, seasons: detail.seasons, client: client) }
+            if item.category == .movies { MoviePlayAction(item: item, client: client, compact: style.compact) }
+            if style.summary && !item.overview.isEmpty { Text(item.overview).foregroundStyle(.secondary) }
+            if item.category == .tv { NativeTVEpisodes(item: item, seasons: detail.seasons, client: client).controlSize(style.compact ? .small : .regular) }
             if let error {
                 HStack {
                     Text(error).font(.caption).foregroundStyle(.secondary)
@@ -140,8 +142,11 @@ struct SeasonEpisodeBrowser: View {
                 ForEach(active.files) { file in
                     Button { viewing = file } label: {
                         HStack {
-                            Image(systemName: "play.circle.fill")
-                            Text(PlaybackPresentation.cleanTitle(file.title)).font(.subheadline).lineLimit(2)
+                            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(active.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                Text(PlaybackPresentation.cleanTitle(file.title)).font(.subheadline).lineLimit(2)
+                            }
                             Spacer()
                         }.frame(minHeight: 44).padding(12).homesteadPanel(radius: 14)
                     }.buttonStyle(.plain).disabled(client == nil)

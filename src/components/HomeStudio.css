@@ -88,27 +88,46 @@
 @media(max-width:680px){.hs-editor .hs-line label,.hs-editor .hs-link{min-height:42px}.hs-editor fieldset{padding-bottom:18px}}
 
 /* Only override existing library styles when the corresponding option is set. */
-.main .movie-studio[data-theme] .movie-library-grid .tv-card,
+.main .movie-studio[data-theme] :is(.movie-library-grid,.studio-grid) :is(.tv-card,.book-card),
 .main .movie-studio[data-theme] .library-view-tabs button {
   background:color-mix(in srgb,var(--hs-panel) var(--hs-alpha),transparent)!important;
   border:1px solid color-mix(in srgb,var(--hs-accent) 32%,transparent)!important;
   color:var(--hs-ink)!important;
 }
 .main .movie-studio[data-theme] .library-view-tabs button[aria-current=page],
-.main .movie-studio[data-theme] .movie-library-grid .tv-card:is(:hover,:focus-visible){outline:2px solid var(--hs-accent)}
-.main .movie-studio[data-theme] .movie-library-grid :is(.tv-card-overlay,h3,small){background:transparent!important;color:var(--hs-ink)!important}
-.main .movie-studio[data-font] .movie-library-grid .tv-card h3{font-size:var(--ms-font)!important;line-height:1.25!important}
-.main .movie-studio[data-spacing] .movie-library-grid.tv-grid{gap:var(--hs-gap)!important}
-.main .movie-studio[data-width] .movie-library-grid.tv-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--hs-width)),1fr))!important}
-.main .movie-studio[data-view=list] .movie-library-grid.tv-grid{grid-template-columns:1fr!important}
-.main .movie-studio[data-view=list] .movie-library-grid .tv-card.simple-tv-card{
+.main .movie-studio[data-theme] :is(.movie-library-grid,.studio-grid) .tv-card:is(:hover,:focus-visible){outline:2px solid var(--hs-accent)}
+.main .movie-studio[data-theme] :is(.movie-library-grid,.studio-grid) :is(.tv-card-overlay,h3,small){background:transparent!important;color:var(--hs-ink)!important}
+.main .movie-studio[data-font] :is(.movie-library-grid,.studio-grid) :is(.tv-card,.book-card) h3{font-size:var(--ms-font)!important;line-height:1.25!important}
+.main .movie-studio[data-spacing] :is(.movie-library-grid,.studio-grid):is(.tv-grid,.book-grid){gap:var(--hs-gap)!important}
+.main .movie-studio[data-width] :is(.movie-library-grid,.studio-grid):is(.tv-grid,.book-grid){grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--hs-width)),1fr))!important}
+.main .movie-studio[data-view=list] :is(.movie-library-grid,.studio-grid):is(.tv-grid,.book-grid){grid-template-columns:1fr!important}
+.main .movie-studio[data-view=list] :is(.movie-library-grid,.studio-grid) :is(.tv-card.simple-tv-card,.book-card.person-card){
  display:grid!important;grid-template-columns:min(32%,var(--hs-width,104px)) 1fr!important;align-items:center;gap:16px;text-align:left!important;
 }
-.main .movie-studio[data-view=list] .movie-library-grid .tv-card-overlay{text-align:left!important;position:static!important}
-.main .movie-studio[data-view=carousel] .movie-library-grid.tv-grid{
+.main .movie-studio[data-view=list] :is(.movie-library-grid,.studio-grid) .tv-card-overlay{text-align:left!important;position:static!important}
+.main .movie-studio[data-view=carousel] :is(.movie-library-grid,.studio-grid):is(.tv-grid,.book-grid){
  display:flex!important;flex-wrap:nowrap!important;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 4px 20px;
 }
-.main .movie-studio[data-view=carousel] .movie-library-grid .tv-card{flex:0 0 var(--hs-width,150px)!important;scroll-snap-align:start}
-.main .movie-studio:is([data-view],[data-width],[data-font],[data-theme]) .movie-library-grid .tv-card.simple-tv-card {width:100%!important;max-width:none!important;height:auto!important}
+.main .movie-studio[data-view=carousel] :is(.movie-library-grid,.studio-grid) .tv-card{flex:0 0 var(--hs-width,150px)!important;scroll-snap-align:start}
+.main .movie-studio:is([data-view],[data-width],[data-font],[data-theme]) :is(.movie-library-grid,.studio-grid) :is(.tv-card.simple-tv-card,.book-card.person-card) {width:100%!important;max-width:none!important;height:auto!important}
 .movie-studio .ms-summary{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;opacity:.8;margin:6px}
 .movie-studio .library-view-tabs{flex-wrap:wrap}
+.hs-editor .hs-scope:has(button:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+
+.main .movie-studio[data-view=carousel] :is(.movie-library-grid,.studio-grid).book-grid > div{flex:0 0 var(--hs-width,150px);scroll-snap-align:start}
+.main .movie-studio[data-theme] :is(.movie-library-grid,.studio-grid) .book-card :is(p,strong){color:var(--hs-ink)!important}
+.main .movie-studio[data-view=list] .book-card .person-card-body{text-align:left}
+
+.main .shared-collection-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--collection-width,340px)),1fr));gap:16px}
+.main .shared-collection-grid .shared-collection-card {grid-template-columns:min(38%,124px) minmax(0,1fr);min-height:190px;padding:14px}
+.main .shared-collection-info {display:flex;flex-direction:column;min-width:0}
+.main .shared-collection-meta {margin-top:auto;justify-content:flex-end;text-align:right}
+.detail-collection-links {display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+.detail-collection-links button {color:inherit;background:#ffffff14;border:1px solid #ffffff32;border-radius:18px;padding:7px 13px;cursor:pointer}
+.detail-collection-links button:is(:hover,:focus-visible){background:#7663ef55}
+.main .tv-actions[data-compact] {gap:6px;flex-wrap:wrap}
+.main .tv-actions[data-compact] button {padding:6px 10px;font-size:.85rem;min-height:36px}
+.main .episodes-grid .episode-card {border-radius:16px;overflow:hidden;align-self:stretch}
+.main .episodes-grid .episode-card:is(:focus-visible,:hover) {outline:2px solid var(--accent,#978cff);outline-offset:2px}
+.main .episodes-grid .episode-info {padding:12px;text-align:left;line-height:1.4}
+@media(pointer:coarse){.main .tv-actions[data-compact] button{min-height:44px}}

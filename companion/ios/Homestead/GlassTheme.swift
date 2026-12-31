@@ -31,7 +31,18 @@ extension AppearancePreferences {
 }
 
 // Canonical library layout: library name left, section picker right, filters below.
+private struct StudioActionKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+extension EnvironmentValues {
+    var openAppearanceStudio: (() -> Void)? {
+        get { self[StudioActionKey.self] }
+        set { self[StudioActionKey.self] = newValue }
+    }
+}
+
 struct CompactLibraryHeader<Content: View>: View {
+    @Environment(\.openAppearanceStudio) private var openStudio
     @Environment(\.openGlobalSearch) private var openSearch
     let title: String
     let symbol: String
@@ -45,8 +56,12 @@ struct CompactLibraryHeader<Content: View>: View {
         HStack(spacing: 8) {
             Label(title, systemImage: symbol).font(.headline).symbolRenderingMode(.hierarchical).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
-            content.lineLimit(1).minimumScaleFactor(0.75).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+            content.lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
             if title != "Search" {
+                if let openStudio {
+                    Button(action: openStudio) { Image(systemName: "paintbrush").frame(width: 36, height: 44) }
+                        .accessibilityLabel("Appearance Studio")
+                }
                 Button(action: openSearch) { Image(systemName: "magnifyingglass").frame(width: 36, height: 44) }
                     .accessibilityLabel("Search Homestead")
             }

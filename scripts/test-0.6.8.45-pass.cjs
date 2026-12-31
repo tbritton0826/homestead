@@ -9,7 +9,7 @@ const scanner = fs.readFileSync(path.join(root, "scripts", "scanners", "scan-med
 const server = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.6.8.73");
+assert.equal(pkg.version, "0.6.8.74");
 assert.match(scanner, /movie-folder-identity-v2/);
 assert.match(scanner, /libraryId === "movies"[\s\S]*normalize\("NFC"\)/);
 assert.match(scanner, /sourceFolderName: entry\.name/);

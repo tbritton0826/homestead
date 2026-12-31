@@ -9,6 +9,7 @@ struct CompanionTabs: View {
     @State private var category: MediaCategory?
     @State private var showAdd = false
     @State private var showSettings = false
+    @State private var showStudio = false
     @State private var showSearch = false
     @State private var searchAfterAdd = false
     @State private var familySection: FamilySection = .home
@@ -59,6 +60,8 @@ struct CompanionTabs: View {
         .onChange(of: model.adultPrivacy.hidden) { _, hidden in
             if hidden { tab = 0; showAdd = false; showSearch = false }
         }
+        .environment(\.openAppearanceStudio, { showStudio = true })
+        .sheet(isPresented: $showStudio) { AppAppearanceStudio(model: model) }
         .environment(\.openGlobalSearch, { showSearch = true })
         .sheet(isPresented: $showSearch) {
             NativeSearchPage(client: model.client, onClose: { showSearch = false }, ownedItems: model.media).id(model.adultPrivacy.hidden)
@@ -195,7 +198,9 @@ private struct HomeDashboard: View {
                             if design.recentlyAdded != false { recentShelf }
                         } else if design.continueWatching != false, let client = model.client {
                             ContinueWatching(client: client, media: model.media, refreshedAt: model.mediaUpdatedAt,
-                                             hidesEmpty: true, design: design).id(model.adultPrivacy.hidden)
+                                             hidesEmpty: true, libraryLoading: MediaLoadingPresentation.showsOverlay(
+                                                tab: 0, busy: model.mediaBusy, loaded: model.mediaLoaded,
+                                                connectionFailed: model.connectionError != nil), design: design).id(model.adultPrivacy.hidden)
                         }
                     }
                 }.padding().padding(.bottom, 90).frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
@@ -247,6 +252,22 @@ private struct HomeDashboard: View {
 }
 
 private struct MediaLibrary: View {
+    @Environment(\.openAppearanceStudio) private var defaultStudio
+    @State private var moviesStudio = HomeStudioState(scope: "movies")
+    @State private var tvStudio = HomeStudioState(scope: "tv")
+    @State private var booksStudio = HomeStudioState(scope: "books")
+    private var activeStudio: HomeStudioState? {
+        switch category {
+        case .movies: return moviesStudio
+        case .tv: return tvStudio
+        case .books: return booksStudio
+        default: return nil
+        }
+    }
+    private func editAppearance() {
+        if let activeStudio { activeStudio.begin(local: true) }
+        else { defaultStudio?() }
+    }
     @Bindable var model: CompanionModel
     @Binding var category: MediaCategory?
     @State private var limit = 100
@@ -258,8 +279,8 @@ private struct MediaLibrary: View {
     var body: some View {
         NavigationStack {
             Group {
-                if category == .movies {
-                    MovieBrowser(model: model, items: filtered, limit: $limit)
+                if let activeStudio {
+                    StudioLibraryBrowser(model: model, items: filtered, limit: $limit, studio: activeStudio).id(activeStudio.scope)
                 } else {
                     ScrollView { VStack(alignment: .leading, spacing: 16) {
                         MediaLoadStatus(model: model)
@@ -304,7 +325,8 @@ private struct MediaLibrary: View {
                             ForEach(MediaCategory.allCases) { Text($0.title).tag(Optional($0)) }
                         }.pickerStyle(.menu)
                     }
-                }.background { HomesteadBackdrop() }
+                }.environment(\.openAppearanceStudio, editAppearance)
+                    .background { HomesteadBackdrop() }
             }
             .listRowSpacing(8)
             .homesteadCanvas()
@@ -408,6 +430,8 @@ struct PosterTile: View {
 struct MediaDetails: View {
     @Environment(\.bannerAccount) private var bannerAccount
     @Environment(\.homesteadAppearance) private var appearance
+    @State private var style = DetailStyle()
+    private var feature: Bool { item.category == .movies || item.category == .tv }
     let item: MediaItem
     let client: HomesteadClient?
     @State private var poster: UIImage?
@@ -422,7 +446,7 @@ struct MediaDetails: View {
             VStack(alignment: .leading, spacing: 24) {
                 if item.category == .movies || item.category == .tv, let bannerAccount {
                     let key = "\(bannerAccount).banner.\(item.category.rawValue).\(item.id)"
-                    TitleBanner(item: item, client: client, photo: banner, poster: poster, key: key).id(key)
+                    TitleBanner(item: item, client: client, photo: banner, poster: poster, key: key, brightness: style.brightness).id(key)
                 } else if let banner {
                     GeometryReader { geometry in
                         Image(uiImage: banner).resizable().scaledToFill()
@@ -439,22 +463,30 @@ struct MediaDetails: View {
                     Image(systemName: item.category.symbol).font(.system(size: 40)).foregroundStyle(appearance.color)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
                 }
-                }.frame(width: 120, height: 180).background(appearance.color.opacity(0.08))
+                }.frame(width: CGFloat(style.poster), height: CGFloat(style.poster * 1.5)).background(appearance.color.opacity(0.08))
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay { RoundedRectangle(cornerRadius: 16).stroke(appearance.color.opacity(0.3), lineWidth: 1) }
                 VStack(alignment: .leading, spacing: 8) {
                 Text(item.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                Text([item.category.title, item.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                if style.metadata { Text([item.category.title, item.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
                 }
-                .padding(.top, banner == nil ? 0 : -64)
+                .background(Color(uiColor: .secondarySystemBackground).opacity(style.opacity), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.top, banner == nil ? 0 : -CGFloat(style.overlap))
+                if style.metadata {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 10) {
                     if let count = item.fileCount, item.category != .movies && item.category != .tv { Label("\(count) files", systemImage: "folder").padding(10).homesteadPanel(radius: 12) }
                     if let date = item.addedAt { Text("Added " + date.formatted(date: .abbreviated, time: .omitted)).padding(10).homesteadPanel(radius: 12) }
                 }.font(.caption) }
+                }
+                if feature {
+                    NavigationLink {
+                        SharedCollectionsView(client: client, containing: item.id)
+                    } label: { Label("Collections with this title", systemImage: "rectangle.stack").frame(minHeight: 44) }
+                }
                 if item.category == .books { BookDetailActions(title: item.title, files: item.files, client: client, bookID: item.id, artwork: item.poster) }
-                if item.category == .movies || item.category == .tv { MediaFeatureDetails(item: item, client: client) }
+                if item.category == .movies || item.category == .tv { MediaFeatureDetails(item: item, client: client, style: style) }
                 else if !item.overview.isEmpty { Text(item.overview).font(.body).foregroundStyle(.secondary) }
                 if !libraryFiles.isEmpty { Text("Library files").font(.headline) }
                 ForEach(libraryFiles) { file in
@@ -467,6 +499,7 @@ struct MediaDetails: View {
                 if item.files.isEmpty && item.category != .books { Text("No playable media or photos are indexed for this item.").foregroundStyle(.secondary) }
             }.padding().frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
         }
+        .modifier(DetailStudio(style: $style, id: feature ? item.id : ""))
         .textSelection(.enabled)
         .homesteadCanvas()
         .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)
@@ -492,34 +525,15 @@ struct MediaDetails: View {
 }
 
 private struct CompanionSettings: View {
+    @State private var editingAppearance = false
     @AppStorage("homestead.profilePosterMetadata") private var showPosterMetadata = true
     @State private var pinAction: AdultPrivacySettings.PINAction?
     @Bindable var model: CompanionModel
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("Theme", selection: $model.appearance.theme) {
-                        ForEach(AppearancePreferences.Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    Picker("Accent color", selection: $model.appearance.accent) {
-                        ForEach(AppearancePreferences.Accent.allCases, id: \.self) { color in
-                            Label { Text(color.rawValue) } icon: {
-                                Circle().fill(AppearancePreferences(accent: color).color).frame(width: 16, height: 16)
-                            }.tag(color)
-                        }
-                    }
-                    Picker("Surfaces", selection: $model.appearance.surface) {
-                        ForEach(AppearancePreferences.Surface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    HStack {
-                        Image(systemName: "play.rectangle.fill").foregroundStyle(model.appearance.color)
-                        Text("Your Homestead").font(.headline)
-                        Spacer()
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(model.appearance.color)
-                    }.padding().homesteadControl().accessibilityLabel("Appearance preview")
-                    Button("Reset appearance") { model.appearance = AppearancePreferences() }
-                } header: { Text("Appearance") } footer: { Text("Saved for this account on this device.") }
+                Button { editingAppearance = true } label: { Label("Appearance Studio", systemImage: "paintbrush") }
+                    .sheet(isPresented: $editingAppearance) { AppAppearanceStudio(model: model) }
                 Section {
                     Toggle("Show poster metadata", isOn: $showPosterMetadata)
                 } header: { Text("Profile posters") } footer: { Text("Show compact size and age pills on Adult profile posters. Hidden fields remain private.") }
@@ -560,5 +574,52 @@ private struct CompanionSettings: View {
         .sheet(item: $pinAction) { action in
             PINPrompt(privacy: model.adultPrivacy, action: action, client: model.client).interactiveDismissDisabled()
         }
+    }
+}
+
+private struct AppAppearanceStudio: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: CompanionModel
+    @State private var draft: AppearancePreferences
+    init(model: CompanionModel) {
+        self.model = model
+        _draft = State(initialValue: model.appearance)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Theme", selection: $draft.theme) {
+                        ForEach(AppearancePreferences.Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Accent color", selection: $draft.accent) {
+                        ForEach(AppearancePreferences.Accent.allCases, id: \.self) { color in
+                            Label { Text(color.rawValue) } icon: {
+                                Circle().fill(AppearancePreferences(accent: color).color).frame(width: 16, height: 16)
+                            }.tag(color)
+                        }
+                    }
+                    Picker("Surfaces", selection: $draft.surface) {
+                        ForEach(AppearancePreferences.Surface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    HStack {
+                        Image(systemName: "play.rectangle.fill").foregroundStyle(draft.color)
+                        Text("Your Homestead").font(.headline)
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(draft.color)
+                    }.padding().homesteadControl().accessibilityLabel("Appearance preview")
+                    Button("Reset appearance") { draft = AppearancePreferences() }
+                } header: { Text("Appearance") } footer: { Text("Saved for this account on this device.") }
+            }
+            .environment(\.homesteadAppearance, draft)
+            .tint(draft.color)
+            .navigationTitle("Appearance Studio").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { model.appearance = draft; dismiss() }
+                }
+            }
+        }.presentationDetents([.medium, .large])
     }
 }
