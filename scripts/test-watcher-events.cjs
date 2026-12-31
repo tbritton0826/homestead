@@ -7,10 +7,14 @@ const delay = require("node:timers/promises").setTimeout;
 if (process.argv.includes("--worker")) {
   const interval = global.setInterval;
   global.setInterval = (fn, ms) => {
-    assert.equal(ms, 3600000);
-    process.on("message", m => { if (m.type === "tick") fn(); });
+    assert.ok([60000,3600000].includes(ms));
+    process.on("message", m => { if (m.type === (ms === 60000 ? "roots" : "tick")) fn(); });
     return interval(fn, ms);
   };
+  if (process.argv.includes("--silent")) {
+    // Simulate a share that never reports filesystem events.
+    fs.watch = () => ({on() {}, close() {}});
+  }
   require("./library-watch-worker.cjs");
 } else {
   test().catch(error => { console.error(error); process.exitCode = 1; });
@@ -56,9 +60,58 @@ async function test() {
     await waitFor(() => statuses.at(-1).snapshotItems === 0);
     assert.equal(changes.length,3);
     for (const change of changes) assert.deepEqual(change.titles, ["season"]);
+    await testSilentMove();
     console.log("Watcher burst, sidecars, replacement, fallback and removal passed");
   } finally {
     worker.kill();
     fs.rmSync(root,{recursive:true,force:true,maxRetries:3});
+  }
+}
+
+async function testSilentMove() {
+  const base = fs.mkdtempSync(path.join(require("node:os").tmpdir(),"silent-movie-"));
+  const root = path.join(base,"movies");
+  fs.mkdirSync(root);
+  const worker = fork(__filename, ["--worker","--silent"]);
+  const changes = [];
+  const nextStatus = source => new Promise((resolve,reject) => {
+    const timer = setTimeout(()=>reject(Error("No watcher status: "+source)),5000);
+    function receive(message) {
+      if (message.library==="movies" && message.type==="status" && message.source===source) {
+        clearTimeout(timer);
+        worker.off("message",receive);
+        resolve(message);
+      }
+    }
+    worker.on("message",receive);
+  });
+  worker.on("message",message=>{ if (message.type==="change") changes.push(message); });
+  try {
+    const ready = nextStatus("startup");
+    worker.send({type:"configure",movies:[root]});
+    await ready;
+    for (let n=0;n<12;n++) {
+      const dir = path.join(base,"Movie "+n);
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir,"main.mkv"),"movie");
+      fs.renameSync(dir,path.join(root,"Movie "+n));
+    }
+    const batch=nextStatus("root-check");
+    worker.send({type:"roots"});
+    assert.equal((await batch).snapshotItems,12);
+    assert.equal(changes.length,1);
+    assert.equal(new Set(changes[0].titles).size,12);
+    fs.mkdirSync(path.join(root,"artwork only"));
+    fs.writeFileSync(path.join(root,"artwork only","poster.jpg"),"photo");
+    const idle=nextStatus("fallback");
+    worker.send({type:"roots"});
+    worker.send({type:"roots"});
+    worker.send({type:"tick"});
+    await idle;
+    assert.equal(changes.length,1);
+    console.log("Missed directory events recovered in one targeted batch without idle scans");
+  } finally {
+    worker.kill();
+    fs.rmSync(base,{recursive:true,force:true,maxRetries:3});
   }
 }
