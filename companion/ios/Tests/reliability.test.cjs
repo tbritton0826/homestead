@@ -52,7 +52,7 @@ test('Media library loading uses one root overlay and package includes executabl
     assert.ok(manifest.includes('"' + file + '"'), file);
   }
   const project = fs.readFileSync(path.join(root, 'Homestead.xcodeproj', 'project.pbxproj'), 'utf8');
-  assert.equal((project.match(/MARKETING_VERSION = 3\.26;/g) || []).length, 2);
+  assert.equal((project.match(/MARKETING_VERSION = 3\.27;/g) || []).length, 2);
   assert.ok(fs.existsSync(path.join(root, 'Tests', 'ReliabilityTests.swift')));
 });
 

@@ -10,9 +10,9 @@ const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "u
 const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.73");
-assert.equal(lock.version, "0.6.8.73");
-assert.equal(lock.packages[""].version, "0.6.8.73");
+assert.equal(pkg.version, "0.6.8.74");
+assert.equal(lock.version, "0.6.8.74");
+assert.equal(lock.packages[""].version, "0.6.8.74");
 assert.match(app, /eventClick=\{\(info\) => editCalendarEvent\(info\.event\.id\)\}/);
 assert.match(app, /editingEvent \? `\/api\/calendar\/events\/\$\{encodeURIComponent\(initial\.id\)\}`/);
 assert.match(server, /res\.json\(\{ ok: true, event: calendar\.events\[index\], updated: true, updatedCount: 1, scope: "only" \}\)/);

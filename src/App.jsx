@@ -10575,7 +10575,17 @@ function getLocalMediaExtraInfo(file = {}) {
   return match ? { category: match[0], evidence: value } : null;
 }
 
-function MovieDetail({ movie, movies = [], mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, movieLibraryAppearance }) {
+function CollectionShortcuts({ groups, library, item, open }) {
+  if (!open) return null;
+  const id = item.id || item.localId;
+  const matches = groups.filter(group => group.items.some(member =>
+    member.library === library && id && String(member.sourceId) === String(id)));
+  return matches.length ? <nav className="detail-collection-links" aria-label="In collections">
+    {matches.map(group => <button key={group.id} type="button" onClick={()=>open(group)}>▦ {group.name}</button>)}
+  </nav> : null;
+}
+
+function MovieDetail({ groups = [], openGroup, movie, movies = [], mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, movieLibraryAppearance }) {
   const [currentMovie, setCurrentMovie] = useState(movie);
   const [tab, setTab] = useState("overview");
   const [playingMovie, setPlayingMovie] = useState(null);
@@ -10907,14 +10917,15 @@ return (
           <div className="tv-show-info">
             <h1>{currentMovie.title}</h1>
 
-            <div className="tv-detail-meta">
+            {movieLibraryAppearance?.detailMetadata !== false && <div className="tv-detail-meta">
               <span>{currentMovie.year || "—"}</span>
               <span>{currentMovie.genres?.join(" • ") || "Movie"}</span>
-            </div>
+            </div>}
 
-            {currentMovie.description && <p>{currentMovie.description}</p>}
+            {movieLibraryAppearance?.detailSummary !== false && currentMovie.description && <p>{currentMovie.description}</p>}
 
-            <div className="tv-actions">
+            <CollectionShortcuts groups={groups} library="movies" item={currentMovie} open={openGroup} />
+            <div className="tv-actions" data-compact={movieLibraryAppearance?.detailCompact || undefined}>
               {isOwned ? (
                 <button
                   className="secondary-button"
@@ -11371,7 +11382,7 @@ function TVFixMatchModal({ show, onClose, onMatched }) {
   );
 }
 
-function TVShowDetail({ show, mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, tvLibraryAppearance }) {
+function TVShowDetail({ groups = [], openGroup, show, mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, tvLibraryAppearance }) {
 const [matchOverride, setMatchOverride] = useState(undefined);
 const [fixMatchOpen, setFixMatchOpen] = useState(false);
 const [metadataOpen, setMetadataOpen] = useState(false);
@@ -11878,15 +11889,16 @@ return (
           <div className="tv-show-info">
             <h1>{displayShow.title}</h1>
 
-            <div className="tv-detail-meta">
+            {tvLibraryAppearance?.detailMetadata !== false && <div className="tv-detail-meta">
               <span>{displayShow.year}</span>
               <span>{displayShow.genres?.join(" • ")}</span>
               <span>{displayShow.counts?.videos || 0} Episodes</span>
-            </div>
+            </div>}
 
-            <p>{displayShow.description}</p>
+            {tvLibraryAppearance?.detailSummary !== false && <p>{displayShow.description}</p>}
 
-            <div className="tv-actions">
+            <CollectionShortcuts groups={groups} library="tv" item={displayShow} open={openGroup} />
+            <div className="tv-actions" data-compact={tvLibraryAppearance?.detailCompact || undefined}>
               {episodeVideoFiles.length > 0 ? <button
                 className="secondary-button"
                 onClick={() => {
@@ -12050,6 +12062,7 @@ return (
     <button
       key={episodeGroup.key}
       className="episode-card"
+      aria-label={getEpisodeTitle(episode)}
       onClick={() => selectEpisodeGroup(episodeGroup)}
     >
       {(() => {
@@ -16177,6 +16190,13 @@ useEffect(() => {
   if (selectedMovie) {
     return (
       <MovieDetail
+        groups={sharedCollections}
+        openGroup={group => {
+          setSelectedMovie(null);
+          setMovieView("collections");
+          setCollectionSort(group.source === "custom" || group.hasManualOrder ? "manual" : "release-asc");
+          setSelectedSharedCollectionId(String(group.id));
+        }}
   movie={selectedMovie}
   movies={movies}
   mediaIndex={mediaIndex}
@@ -16314,7 +16334,7 @@ useEffect(() => {
           {collectionOrderOverridesError && <p className="small-muted">{collectionOrderOverridesError}</p>}
           {collectionOrderEditor && <CollectionOrderEditor collection={collectionOrderEditor} onCancel={() => setCollectionOrderEditor(null)} onSave={async (draft) => { await saveCollectionOrderOverride(draft); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} onReset={async (collection) => { await deleteCollectionOrderOverride(collection.id); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} />}
           {!customCollectionsLoading && !customCollectionsError && !sharedCollections.length && <div className="collections-empty-state panel"><h3>No collections yet.</h3><p>Click + to add custom collections.</p><button type="button" className="primary-button" onClick={() => setCustomCollectionEditor({ source: "custom", items: [] })}>＋ Create Collection</button></div>}
-          <div className="shared-collection-grid">
+          <div className="shared-collection-grid" style={{"--collection-width": Math.min(460,Math.max(240,Number(movieLibraryAppearance?.collectionWidth)||340))+"px"}}>
             {sharedCollections.map((collection) => (
               <SharedCollectionCard key={collection.id} collection={collection} onClick={() => { setCollectionSort(collection.source === "custom" || collection.hasManualOrder ? "manual" : "release-asc"); setSelectedSharedCollectionId(String(collection.id)); }} />
             ))}
@@ -16603,6 +16623,13 @@ useEffect(() => {
   if (selectedShow) {
     return (
       <TVShowDetail
+        groups={sharedCollections}
+        openGroup={group => {
+          setSelectedShow(null);
+          setTvView("collections");
+          setCollectionSort(group.source === "custom" || group.hasManualOrder ? "manual" : "release-asc");
+          setSelectedSharedCollectionId(String(group.id));
+        }}
         show={selectedShow}
         mediaIndex={mediaIndex}
         onBack={() => setSelectedShow(null)}
@@ -16725,7 +16752,7 @@ useEffect(() => {
           {collectionOrderOverridesError && <p className="small-muted">{collectionOrderOverridesError}</p>}
           {collectionOrderEditor && <CollectionOrderEditor collection={collectionOrderEditor} onCancel={() => setCollectionOrderEditor(null)} onSave={async (draft) => { await saveCollectionOrderOverride(draft); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} onReset={async (collection) => { await deleteCollectionOrderOverride(collection.id); setCollectionOrderEditor(null); setSelectedSharedCollectionId(""); }} />}
           {!customCollectionsLoading && !customCollectionsError && sharedCollections.length === 0 && <div className="library-empty-state"><h3>No collections yet</h3><p>Click + to add a custom collection, or create one from Suggestions.</p></div>}
-          <div className="shared-collection-grid">
+          <div className="shared-collection-grid" style={{"--collection-width": Math.min(460,Math.max(240,Number(tvLibraryAppearance?.collectionWidth)||340))+"px"}}>
             {sharedCollections.map((collection) => (
               <SharedCollectionCard key={collection.id} collection={collection} onClick={() => { setCollectionSort(collection.source === "custom" || collection.hasManualOrder ? "manual" : "release-asc"); setSelectedSharedCollectionId(String(collection.id)); }} />
             ))}
@@ -46081,6 +46108,7 @@ function MediaLibraryAppearanceStudio({ library, values, onChange, onClose, onRe
           {(isMovieOrTv || isBookOrMusic) && <button type="button" className={appearanceTab === "automation" ? "active" : ""} onClick={() => setAppearanceTab("automation")}>Auto Match</button>}
         </nav>
         {appearanceTab === "library" && <div className="media-appearance-grid">
+          {isMovieOrTv && <label><span>Collection card width</span><input type="range" min="240" max="460" step="10" value={values.collectionWidth ?? 340} onChange={e=>setNumber("collectionWidth", e.target.value)} /><strong>{values.collectionWidth ?? 340}px</strong></label>}
           {["photos", "adultPhotos"].includes(library) && <>
             {albumId && <div className="media-appearance-wide media-artwork-choice"><span>Album poster</span><div>
               {values.albumPoster ? <img src={values.albumPoster} alt="Selected album poster" /> : <span className="media-artwork-empty">Automatic album poster</span>}
@@ -46136,6 +46164,12 @@ function MediaLibraryAppearanceStudio({ library, values, onChange, onClose, onRe
           <label><span>Ribbon image opacity</span><input type="range" min="0" max="1" step="0.01" value={values.ribbonBackgroundOpacity ?? 0.24} onChange={(e) => setNumber("ribbonBackgroundOpacity", e.target.value)} /><strong>{Math.round((values.ribbonBackgroundOpacity ?? 0.24) * 100)}%</strong></label>
         </div>}
         {appearanceTab === "detail" && <div className="media-appearance-grid">
+          {[["detailMetadata","Show metadata",true],["detailSummary","Show description",true],["detailCompact","Compact buttons",false]].map(([key,label,fallback])=>
+            <label key={key}><span>{label}</span><input type="checkbox" checked={values[key] ?? fallback} onChange={event=>{
+              const checked=event.target.checked;
+              commitPreview();
+              onChange(previous=>({...previous,[key]:checked}));
+            }}/></label>)}
           <label><span>Detail poster width</span><input type="range" min="160" max="520" step="2" value={values.detailPosterWidth ?? 300} onChange={(e) => setNumber("detailPosterWidth", e.target.value)} /><strong>{values.detailPosterWidth ?? 300}px</strong></label>
           <label><span>Detail poster transparency</span><input type="range" min="0.2" max="1" step="0.01" value={values.detailPosterOpacity ?? 1} onChange={(e) => setNumber("detailPosterOpacity", e.target.value)} /><strong>{Math.round((values.detailPosterOpacity ?? 1) * 100)}%</strong></label>
           <label><span>Poster horizontal position</span><input type="range" min="-240" max="240" step="2" value={values.detailPosterOffsetX ?? 0} onChange={(e) => setNumber("detailPosterOffsetX", e.target.value)} /><strong>{values.detailPosterOffsetX ?? 0}px</strong></label>

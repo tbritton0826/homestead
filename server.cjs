@@ -18036,6 +18036,44 @@ app.get("/api/collections/custom", (req, res) => {
   }
 });
 
+// Append against the current on-disk collection, never a partial mobile snapshot.
+app.post("/api/collections/suggestions/apply", homesteadAccess.requireAdmin, (req, res) => {
+  try {
+    const { target, name, items, suggestion } = req.body || {};
+    if (homesteadAccess.accessContext(req).user?.readOnly) return res.sendStatus(403);
+    if (!Array.isArray(items) || !items.length || items.some(item =>
+      !["movies","tv","books"].includes(item?.library) || typeof item.sourceId !== "string" || !item.sourceId.trim()
+    )) return res.status(400).json({ok:false,message:"Choose valid titles."});
+    if (target !== undefined && (typeof target !== "string" || !target || sanitizeCustomCollectionId(target) !== target))
+      return res.sendStatus(400);
+    const id = target || "suggested-" + require("node:crypto").randomUUID();
+    const { filePath } = getCustomCollectionPath(id);
+    const current = target ? readJsonFile(filePath, null) : null;
+    if (target && (!current || current.id !== target)) return res.sendStatus(404);
+    if (!target && (typeof name !== "string" || !name.trim())) return res.sendStatus(400);
+    const previous = current?.items || [];
+    if (current?.library || [...previous, ...items].some(item => !homesteadAccess.canAccessLibrary(req, item.library)))
+      return res.sendStatus(403);
+    const keys = new Set(previous.map(item => JSON.stringify([item.library,item.sourceId])));
+    const members = [...previous];
+    for (const {library,sourceId,title} of items) {
+      const key = JSON.stringify([library,sourceId.trim()]);
+      if (keys.has(key)) continue;
+      keys.add(key);
+      members.push({library, sourceId:sourceId.trim(), title:String(title || ""), order:members.length+1});
+    }
+    const collection = normalizeCustomCollectionPayload({
+      id, name:current?.name || name, items:members,
+      generatedCollectionId:current ? current.generatedCollectionId : String(suggestion || "")
+    },current);
+    if (collection.watchOrder?.sections?.some(section => section.items.some(row => !homesteadAccess.canAccessLibrary(req,row.library)))) return res.sendStatus(403);
+    writeJsonFile(filePath,collection);
+    res.json({ok:true,id});
+  } catch (error) {
+    res.status(500).json({ok:false,message:"Could not update the collection."});
+  }
+});
+
 app.post("/api/collections/custom", homesteadAccess.requireAdmin, (req, res) => {
   try {
     if (homesteadAccess.accessContext(req).user?.readOnly) return res.status(403).json({ ok: false, message: "This account cannot edit collections." });

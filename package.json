@@ -1,7 +1,7 @@
 {
   "name": "homestead",
   "private": true,
-  "version": "0.6.8.73",
+  "version": "0.6.8.74",
   "type": "module",
   "scripts": {
     "test:tv-episodes": "node --test scripts/test-tv-episodes.cjs",

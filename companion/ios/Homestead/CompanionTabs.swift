@@ -430,6 +430,8 @@ struct PosterTile: View {
 struct MediaDetails: View {
     @Environment(\.bannerAccount) private var bannerAccount
     @Environment(\.homesteadAppearance) private var appearance
+    @State private var style = DetailStyle()
+    private var feature: Bool { item.category == .movies || item.category == .tv }
     let item: MediaItem
     let client: HomesteadClient?
     @State private var poster: UIImage?
@@ -444,7 +446,7 @@ struct MediaDetails: View {
             VStack(alignment: .leading, spacing: 24) {
                 if item.category == .movies || item.category == .tv, let bannerAccount {
                     let key = "\(bannerAccount).banner.\(item.category.rawValue).\(item.id)"
-                    TitleBanner(item: item, client: client, photo: banner, poster: poster, key: key).id(key)
+                    TitleBanner(item: item, client: client, photo: banner, poster: poster, key: key, brightness: style.brightness).id(key)
                 } else if let banner {
                     GeometryReader { geometry in
                         Image(uiImage: banner).resizable().scaledToFill()
@@ -461,22 +463,30 @@ struct MediaDetails: View {
                     Image(systemName: item.category.symbol).font(.system(size: 40)).foregroundStyle(appearance.color)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityHidden(true)
                 }
-                }.frame(width: 120, height: 180).background(appearance.color.opacity(0.08))
+                }.frame(width: CGFloat(style.poster), height: CGFloat(style.poster * 1.5)).background(appearance.color.opacity(0.08))
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay { RoundedRectangle(cornerRadius: 16).stroke(appearance.color.opacity(0.3), lineWidth: 1) }
                 VStack(alignment: .leading, spacing: 8) {
                 Text(item.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                Text([item.category.title, item.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                if style.metadata { Text([item.category.title, item.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
                 }
-                .padding(.top, banner == nil ? 0 : -64)
+                .background(Color(uiColor: .secondarySystemBackground).opacity(style.opacity), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.top, banner == nil ? 0 : -CGFloat(style.overlap))
+                if style.metadata {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 10) {
                     if let count = item.fileCount, item.category != .movies && item.category != .tv { Label("\(count) files", systemImage: "folder").padding(10).homesteadPanel(radius: 12) }
                     if let date = item.addedAt { Text("Added " + date.formatted(date: .abbreviated, time: .omitted)).padding(10).homesteadPanel(radius: 12) }
                 }.font(.caption) }
+                }
+                if feature {
+                    NavigationLink {
+                        SharedCollectionsView(client: client, containing: item.id)
+                    } label: { Label("Collections with this title", systemImage: "rectangle.stack").frame(minHeight: 44) }
+                }
                 if item.category == .books { BookDetailActions(title: item.title, files: item.files, client: client, bookID: item.id, artwork: item.poster) }
-                if item.category == .movies || item.category == .tv { MediaFeatureDetails(item: item, client: client) }
+                if item.category == .movies || item.category == .tv { MediaFeatureDetails(item: item, client: client, style: style) }
                 else if !item.overview.isEmpty { Text(item.overview).font(.body).foregroundStyle(.secondary) }
                 if !libraryFiles.isEmpty { Text("Library files").font(.headline) }
                 ForEach(libraryFiles) { file in
@@ -489,6 +499,7 @@ struct MediaDetails: View {
                 if item.files.isEmpty && item.category != .books { Text("No playable media or photos are indexed for this item.").foregroundStyle(.secondary) }
             }.padding().frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
         }
+        .modifier(DetailStudio(style: $style, id: feature ? item.id : ""))
         .textSelection(.enabled)
         .homesteadCanvas()
         .navigationTitle("Details").navigationBarTitleDisplayMode(.inline)

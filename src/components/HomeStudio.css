@@ -117,3 +117,17 @@
 .main .movie-studio[data-view=carousel] :is(.movie-library-grid,.studio-grid).book-grid > div{flex:0 0 var(--hs-width,150px);scroll-snap-align:start}
 .main .movie-studio[data-theme] :is(.movie-library-grid,.studio-grid) .book-card :is(p,strong){color:var(--hs-ink)!important}
 .main .movie-studio[data-view=list] .book-card .person-card-body{text-align:left}
+
+.main .shared-collection-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--collection-width,340px)),1fr));gap:16px}
+.main .shared-collection-grid .shared-collection-card {grid-template-columns:min(38%,124px) minmax(0,1fr);min-height:190px;padding:14px}
+.main .shared-collection-info {display:flex;flex-direction:column;min-width:0}
+.main .shared-collection-meta {margin-top:auto;justify-content:flex-end;text-align:right}
+.detail-collection-links {display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+.detail-collection-links button {color:inherit;background:#ffffff14;border:1px solid #ffffff32;border-radius:18px;padding:7px 13px;cursor:pointer}
+.detail-collection-links button:is(:hover,:focus-visible){background:#7663ef55}
+.main .tv-actions[data-compact] {gap:6px;flex-wrap:wrap}
+.main .tv-actions[data-compact] button {padding:6px 10px;font-size:.85rem;min-height:36px}
+.main .episodes-grid .episode-card {border-radius:16px;overflow:hidden;align-self:stretch}
+.main .episodes-grid .episode-card:is(:focus-visible,:hover) {outline:2px solid var(--accent,#978cff);outline-offset:2px}
+.main .episodes-grid .episode-info {padding:12px;text-align:left;line-height:1.4}
+@media(pointer:coarse){.main .tv-actions[data-compact] button{min-height:44px}}
