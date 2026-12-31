@@ -1,3 +1,4 @@
+import TorrentManager from './TorrentManager.jsx';
 import { formatHomesteadDateTime, formatHomesteadDate } from '../utils/display-format.js';
 import React, { useRef } from 'react';
 
@@ -41,6 +42,8 @@ function RequestRow({ library, label, items, onSelect, onSearchAgain, searchAgai
 export default function RequestRows({ snapshot, fallback = {}, onSelect, onSearchAgain, searchAgainBusy = '' }) {
   const rows = snapshot?.rows || REQUEST_TYPES.flatMap(([library]) => (fallback[library] || []).map((row) => ({ ...row, id: `${library}:${row.id || row.tmdbId}`, library })));
   return <div className="requests-page">
+
+    {snapshot?.canManageTorrents && <TorrentManager snapshot={snapshot} />}
     {snapshot?.error && <p className="request-sync-notice" role="status">Status refresh unavailable: {snapshot.error}. Showing the last known requests.</p>}
     {snapshot?.warnings?.length > 0 && <p className="request-sync-notice" role="status">{snapshot.warnings.join(' ')}</p>}
     {!snapshot && <p className="small-muted" role="status">Loading request status…</p>}

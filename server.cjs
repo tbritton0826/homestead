@@ -5668,6 +5668,8 @@ function buildSeerrSeasonStates(data = {}) {
     .sort((a, b) => a.seasonNumber - b.seasonNumber);
 }
 
+require("./src/server/torrent-controls.cjs").install(app, homesteadAccess, requestSearchAgainIntegration, requestSearchAgainArrFetch);
+
 app.get("/api/requests/status", homesteadAccess.requireSession, async (req, res) => {
   const user = homesteadAccess.accessContext(req).user;
   const owns = (row) => row?.requestedByUserId === user?.id || (user?.role === "owner" && !row?.requestedByUserId);
@@ -5709,7 +5711,7 @@ app.get("/api/requests/status", homesteadAccess.requireSession, async (req, res)
   } catch (error) { warnings.push(error.message || "Seerr status unavailable."); }
   const merged = requestLifecycle.mergeRequests(rows);
   res.setHeader("Cache-Control", "no-store");
-  res.json({ ok: true, rows: merged, warnings, allowedLibraries: requestLifecycle.LIBRARIES.filter(allowed), counts: Object.fromEntries(requestLifecycle.LIBRARIES.filter(allowed).map((library) => [library, merged.filter((row) => row.library === library).length])),
+  res.json({ ok: true, rows: merged, warnings, canManageTorrents: user?.role === "owner" && !user.readOnly, allowedLibraries: requestLifecycle.LIBRARIES.filter(allowed), counts: Object.fromEntries(requestLifecycle.LIBRARIES.filter(allowed).map((library) => [library, merged.filter((row) => row.library === library).length])),
     indexVersion: (() => { try { return fs.statSync(path.join(dataDir, "media-index.json")).mtimeMs; } catch { return 0; } })(), checkedAt: new Date().toISOString() });
 });
 
@@ -5740,7 +5742,7 @@ async function requestSearchAgainArrFetch(integration, route, options = {}) {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(route.startsWith("release?") ? 55000 : 15000),
   });
   const text = await response.text().catch(() => "");
   const data = text ? JSON.parse(text) : {};

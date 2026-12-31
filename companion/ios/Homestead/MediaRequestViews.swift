@@ -112,6 +112,8 @@ struct MediaRequestControls: View {
 }
 
 struct RequestQueuePage: View {
+    @State private var manage = false
+    @State private var canManage = false
     @Environment(\.adultHidden) private var adultHidden
     let client: HomesteadClient
     @State private var rows: [IndexValue] = []
@@ -122,6 +124,9 @@ struct RequestQueuePage: View {
     @State private var failures = 0
     var body: some View {
         List {
+            if canManage {
+                Button("Manage torrents", systemImage: "arrow.down.circle") { manage = true }
+            }
             if busy { HomesteadLoadingCard(message: rows.isEmpty ? "Loading saved requests…" : "Updating live progress…") }
             if !live && !rows.isEmpty { Text("Saved requests — live progress has not refreshed yet.").font(.footnote).foregroundStyle(.secondary) }
             if let error { Text(error).foregroundStyle(.orange) }
@@ -139,6 +144,9 @@ struct RequestQueuePage: View {
             }
             if rows.isEmpty && !busy && error == nil { Text("No requests for this account yet.") }
         }.navigationTitle("Requests").navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $manage, onDismiss: { Task { await refresh() } }) {
+                TorrentManagerSheet(client: client)
+            }
             .toolbar { Button("Refresh") { Task { await refresh() } }.disabled(busy) }
             .refreshable { await refresh() }
             .task {
@@ -187,6 +195,7 @@ struct RequestQueuePage: View {
             let result: IndexValue = try await client.request("api/requests/status", timeout: 8)
             try Task.checkCancellation()
             guard result["ok"]?.flag == true else { throw CompanionError.message("Request status is unavailable.") }
+            canManage = result["canManageTorrents"]?.flag == true
             rows = result["rows"]?.list ?? []
             client.requestSnapshot = rows
             live = true; failures = 0; error = nil
