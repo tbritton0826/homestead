@@ -189,6 +189,34 @@ process.on("message", (message = {}) => {
   });
 });
 
+// An Unraid share and its disk mounts can deliver different filesystem
+// notifications. Check only root directory entries, never walk known movies.
+const MOVIE_ROOT_CHECK_MS = 60000;
+let rootCheckPending = false;
+setInterval(() => {
+  const target = state.movies;
+  if (rootCheckPending || !target.roots.length) return;
+  rootCheckPending = true;
+  enqueue("movies", async () => {
+    try {
+      const additions = [];
+      for (const root of target.roots) {
+        try {
+          const entries = await fs.promises.readdir(root, { withFileTypes: true });
+          for (const entry of entries) {
+            if (!entry.isDirectory() || temporary(entry.name)) continue;
+            const folder = path.join(root, entry.name);
+            if (!target.directories.has(folder)) additions.push(folder);
+          }
+        } catch (error) {
+          if (error.code !== "ENOENT") send({type:"warning", library:"movies", message:error.message});
+        }
+      }
+      if (additions.length) await reconcile("movies", additions, "root-check");
+    } finally { rootCheckPending = false; }
+  });
+}, MOVIE_ROOT_CHECK_MS).unref();
+
 setInterval(() => {
   for (const library of Object.keys(state))
     enqueue(library, () => reconcile(library, state[library].roots, "fallback"));

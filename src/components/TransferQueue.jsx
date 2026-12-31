@@ -1,3 +1,4 @@
+import TorrentManager from './TorrentManager.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { transferRows } from '../utils/media-polish.js';
 import { RequestStatePill, REQUEST_TYPES } from './RequestRows.jsx';
@@ -30,6 +31,8 @@ export default function TransferQueue({ snapshot, onSelect, onRequests, onRefres
   const failed = rows.filter((row) => row.status === 'needs-attention').length;
   return <section className="panel transfer-queue">
     <header><div><h2>Downloads & Imports</h2><p>Active transfers and items needing attention. Request history stays on Requests.</p></div><div><button className="secondary-button" onClick={() => onRefresh ? onRefresh() : refresh.current()}>Refresh</button>{onRequests && <button className="secondary-button" onClick={onRequests}>Requests</button>}</div></header>
+    {data?.canManageTorrents && <TorrentManager snapshot={data} />}
+
     <div className="download-stat-pills"><span className="download-stat-pill">{rows.length - failed} active</span><span className="download-stat-pill">{failed} need attention</span></div>
     {(error || data?.error || data?.warnings?.length > 0) && <p role="alert">{error || data.error || data.warnings.join(' · ')}. Last known status is shown.</p>}
     {!data && !error && <p role="status">Loading transfer status…</p>}

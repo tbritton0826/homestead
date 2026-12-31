@@ -1,0 +1,11 @@
+.torrent-manager {width:min(650px,94vw);max-height:84dvh;border:1px solid #ffffff30;border-radius:22px;background:#101724;color:#f4f7ff;padding:0;box-shadow:0 20px 90px #0009}
+.torrent-manager::backdrop{background:#030711ad;backdrop-filter:blur(5px)}
+.torrent-manager header{position:sticky;top:0;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;background:#101724;border-bottom:1px solid #ffffff22}
+.torrent-manager h2{font-size:20px;margin:0}
+.torrent-manager .tm-body{padding:18px;overflow-wrap:anywhere}
+.torrent-manager :is(article,section){background:#ffffff08;border-radius:16px;border:1px solid #ffffff17;padding:14px;margin:12px 0}
+.torrent-manager p{font-size:14px;color:#c0cbe1}
+.torrent-manager button{border:1px solid #ffffff22;border-radius:12px;background:#263247;color:inherit;min-height:42px;margin:3px;padding:8px 12px;cursor:pointer}
+.torrent-manager button:is(:hover,[aria-pressed=true]){background:#5646cb}
+.torrent-manager .tm-confirm{background:#a73449}
+.torrent-manager button:disabled{opacity:.55}
