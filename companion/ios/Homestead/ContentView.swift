@@ -23,6 +23,7 @@ struct ContentView: View {
         }
         .tint(model.appearance.color)
         .environment(\.homesteadAppearance, model.appearance)
+        .environment(\.bannerAccount, model.appearanceKey)
         .environment(\.adultHidden, model.adultPrivacy.hidden)
         .environment(\.hiddenPluginIDs, model.adultPrivacy.hiddenPluginIDs)
         .preferredColorScheme(model.appearance.colorScheme)

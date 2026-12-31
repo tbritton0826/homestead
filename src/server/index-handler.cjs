@@ -1,7 +1,7 @@
 const { Worker } = require('node:worker_threads');
 
 // Keep the HTTP event loop available for session checks, streams and uploads.
-// One worker bounds peak memory. No response is ever reused across requests.
+// One worker bounds peak memory. Only validators and file stamps survive conditional requests.
 function createIndexHandler({dataDir, readSetupConfig, policy}) {
   let worker, idle, pending = 0, tail = Promise.resolve();
   function render(req, res) {
@@ -40,6 +40,7 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
             res.vary('X-Homestead-Libraries');
             if (data.mobile) res.set('X-Homestead-Index','2');
             res.type('application/json');
+            if (data.revalidated) res.set('Server-Timing','index;desc="Revalidated"');
             if (data.tag) res.set('ETag',data.tag);
             if (data.unchanged) res.status(304).end();
             else {
@@ -51,7 +52,7 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
           finish();
           idle = setTimeout(() => {
             if (worker === current) { worker = null; current.terminate().catch(() => {}); }
-          }, 60000).unref();
+          }, 300000).unref();
           resolve();
         } catch (error) { fail(error); }
       }

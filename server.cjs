@@ -12146,23 +12146,10 @@ app.post("/api/discovery/adult/request-selected", async (req, res) => {
   }
 });
 
-app.get("/api/metadata/matches", (req, res) => {
-  try {
-    const matches = readMetadataMatches();
-
-    res.json({
-      ok: true,
-      matches,
-      stats: getMetadataMatchStats(matches),
-      file: METADATA_MATCHES_FILE,
-    });
-  } catch (error) {
-    res.status(500).json({
-      ok: false,
-      message: error.message,
-    });
-  }
-});
+app.get("/api/metadata/matches", homesteadAccess.requireSession,
+  require("./src/server/metadata-response.cjs").metadataResponse(
+    METADATA_MATCHES_FILE, readMetadataMatches, getMetadataMatchStats
+  ));
 
 app.post("/api/metadata/matches/merge", homesteadAccess.requireAdmin, (req, res) => {
   try {
@@ -12211,6 +12198,7 @@ app.post("/api/metadata/matches/merge", homesteadAccess.requireAdmin, (req, res)
     }
 
     writeMetadataMatches(stored);
+    if (req.get("Prefer") === "return=minimal") return res.status(204).end();
     const matches = readMetadataMatches();
     res.json({ ok: true, imported, filled, matches, stats: getMetadataMatchStats(matches) });
   } catch (error) {

@@ -72,6 +72,7 @@ final class HomesteadClient {
         return try await task.value
     }
 
+    private var savedMatches: (tag: String, value: IndexValue)?
     private var cachedIndex: IndexValue?
     private var indexLoadedAt = Date.distantPast
     private var indexLoad: Task<IndexValue, Error>?
@@ -153,6 +154,7 @@ final class HomesteadClient {
     private func invalidateIndex() {
         indexGeneration = UUID(); indexLoad?.cancel(); indexLoad = nil
         clearContinueCatalog()
+        savedMatches = nil
         indexValidator = nil; indexTransfer = "Not checked yet"
         cachedIndex = nil; indexLoadedAt = .distantPast
     }
@@ -430,6 +432,10 @@ final class HomesteadClient {
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let metadata = path == "api/metadata/matches" && method == "GET" && query.isEmpty && T.self == IndexValue.self
+        let generation = indexGeneration
+        let previous = metadata ? savedMatches : nil
+        if let previous { request.setValue(previous.tag, forHTTPHeaderField: "If-None-Match") }
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         var payload: (Data, URLResponse)?
         let checkingConnection = ["api/auth/session", "api/auth/connection"].contains(path)
@@ -452,8 +458,28 @@ final class HomesteadClient {
         guard !isClosed, stamp == authGeneration, let (data, response) = payload else { throw CancellationError() }
         if checkingConnection { Self.diagnostics.debug("Session response: \((response as? HTTPURLResponse)?.statusCode ?? 0), seconds: \(Date().timeIntervalSince(started))") }
         if path == "api/auth/connection", (response as? HTTPURLResponse)?.statusCode == 404 { throw ConnectionProbeUnavailable() }
+        let http = response as? HTTPURLResponse
+        if metadata && generation != indexGeneration { throw CancellationError() }
+        if http?.statusCode == 304, let previous,
+           http?.value(forHTTPHeaderField: "ETag") == previous.tag, let value = previous.value as? T {
+            recordServerResponse()
+            return value
+        }
         try validate(response, data: data, login: path == "api/auth/login")
         if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Set-Cookie") != nil { rememberSession() }
+        if metadata {
+            let result = try await Task.detached(priority: .userInitiated) {
+                try JSONDecoder().decode(IndexValue.self, from: data)
+            }.value
+            try Task.checkCancellation()
+            guard !isClosed, generation == indexGeneration, stamp == authGeneration,
+                  let value = result as? T else { throw CancellationError() }
+            savedMatches = nil
+            if let tag = http?.value(forHTTPHeaderField: "ETag"), tag.hasPrefix("W/\"hsm1-"),
+               case .object? = result["matches"] { savedMatches = (tag, result) }
+            recordServerResponse()
+            return value
+        }
         do {
             let value = try JSONDecoder().decode(T.self, from: data)
             if !checkingConnection { recordServerResponse() }

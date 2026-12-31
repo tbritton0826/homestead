@@ -6,7 +6,8 @@ const {createHash} = require('node:crypto');
 const {createLiveIndex} = require('../../live-index.cjs');
 const {filterIndexWithPolicy} = require('./next-version.cjs');
 
-let job, index, builder, revision;
+const { revision, trackFiles } = require('./file-revision.cjs');
+let job, index, builder, snapshot;
 function readJsonFile(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file,'utf8')); }
   catch (error) {
@@ -14,17 +15,15 @@ function readJsonFile(file, fallback) {
     return fallback;
   }
 }
-function stamp(file) {
-  const stat = fs.statSync(file,{throwIfNoEntry:false});
-  return stat && [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs];
-}
 const source = path.join(dataDir,'media-index.json');
 const matches = path.join(dataDir,'metadata-matches.json');
-function build() {
-  // Invalidate the scanner's 30s book cache on a rescan or metadata/config change.
-  const version = JSON.stringify([stamp(source),stamp(matches),job.setup]);
-  if (revision !== version) {
-    builder = createLiveIndex({dataDir,readJsonFile,readSetupConfig:()=>job.setup,
+function prepare() {
+  const version = JSON.stringify([revision(source), revision(matches), job.setup]);
+  // Retain validators and input stamps only. Never serve a cached body.
+  if (!snapshot || snapshot.version !== version || Date.now() >= snapshot.until ||
+      !snapshot.files.unchanged()) {
+    snapshot = { version, files: trackFiles(), until: Date.now() + 300000, tags: new Map() };
+    builder = createLiveIndex({dataDir,fs:snapshot.files.io,readJsonFile,readSetupConfig:()=>job.setup,
       readMetadataMatches:()=> {
         if (!fs.existsSync(matches)) return {};
         // Book recovery uses only canonical localId and timestamps.
@@ -32,25 +31,37 @@ function build() {
         if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('Invalid metadata');
         return saved;
       }});
-    revision = version;
   }
-  return builder.buildLiveMediaIndex();
+  if (!job.validator || !snapshot.keys || !snapshot.tags.has(job.validator)) {
+    index = builder.buildLiveMediaIndex();
+    snapshot.keys = Object.keys(index.libraries);
+  }
 }
 parentPort.on('message', message => {
   try {
     if (!message.policy) {
       job = message;
-      index = build();
-      parentPort.postMessage({keys:Object.keys(index.libraries)});
+      prepare();
+      parentPort.postMessage({keys:snapshot.keys});
       return;
     }
     if (message.cancelled) return parentPort.postMessage({cancelled:true});
+    // The main thread always resolves the session and access policy again.
+    const scope = JSON.stringify([job.mobile, message.policy]);
+    if (!index && job.conditional && snapshot.tags.get(job.validator) === scope) {
+      return parentPort.postMessage({tag:job.validator, unchanged:true, revalidated:true});
+    }
+    index ||= builder.buildLiveMediaIndex();
     const filtered = filterIndexWithPolicy(index,job.setup,message.policy);
     index = null;
     if (job.conditional) delete filtered.liveProfilesAt;
     const delta = job.mobile ? require('./mobile-index.cjs').mobileIndex(filtered, job.known) : null;
     const body = delta?.body ?? JSON.stringify(filtered);
     const tag = delta ? delta.tag : job.conditional ? 'W/"hs1-'+createHash('sha256').update(body).digest('base64url')+'"' : null;
+    if (tag) {
+      if (snapshot.tags.size >= 8) snapshot.tags.clear();
+      snapshot.tags.set(tag, scope);
+    }
     if (tag && tag === job.validator) return parentPort.postMessage({tag,unchanged:true});
     const gzip = job.gzip && body.length >= 1024;
     const bytes = gzip ? gzipSync(body,{level:1}) : Buffer.from(body);

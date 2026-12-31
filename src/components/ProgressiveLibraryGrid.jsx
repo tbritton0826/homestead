@@ -39,6 +39,7 @@ export default function ProgressiveLibraryGrid({ items, renderItem, className, l
     jumpLetter.current = null;
     jumpTarget.current = null;
     if (!target) return;
+    if (target.scrollIntoView && target.closest('.movie-studio[data-view=carousel]')) return target.scrollIntoView({inline:'start',block:'nearest',behavior:'smooth'});
     const scroller = target.closest('.main');
     if (scroller) scroller.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 96), behavior: 'smooth' });
     else target.scrollIntoView({ behavior: 'smooth', block: 'start' });

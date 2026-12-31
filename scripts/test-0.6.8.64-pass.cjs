@@ -8,7 +8,7 @@ const lock = require(path.join(root, "package-lock.json"));
 const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.72");
+assert.equal(pkg.version, "0.6.8.73");
 assert.equal(lock.version, pkg.version);
 assert.equal(lock.packages[""].version, pkg.version);
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.64-pass.cjs"));
