@@ -12,7 +12,7 @@ import LibrarySettingsMenu from "./components/LibrarySettingsMenu.jsx";
 import ServerAccountPanel from "./components/ServerAccountPanel.jsx";
 import LibraryFilterOverlay from "./components/LibraryFilterOverlay.jsx";
 import { posterPreviewUrl } from "./utils/poster-preview.js";
-import { useHomeStudio } from "./components/HomeStudio.jsx";
+import { useHomeStudio, useLibraryStudio, Paintbrush } from "./components/HomeStudio.jsx";
 import { homeScope } from "./utils/home-studio.js";
 import ServerHomeFeed from "./components/ServerHomeFeed.jsx";
 import { homeCatalog, homeRecentlyAdded, homeProgress, homeRelated } from "./utils/server-home.js";
@@ -7119,6 +7119,7 @@ useEffect(() => {
 
           {profileImportLibrary && (
             <div className="profile-header-media-actions profile-actions-menu-wrap">
+              <button type="button" className="global-search-icon-button" aria-label="Profile Appearance Studio" title="Profile Appearance Studio" onClick={()=>runProfileAction("appearance")}><Paintbrush /></button>
               <button
                 className="secondary-button profile-actions-menu-button"
                 type="button"
@@ -7156,7 +7157,7 @@ useEffect(() => {
                   <button type="button" onClick={() => runProfileAction("edit-metadata")}>Edit Metadata</button>
                   {viewPerson.library !== "personal" && <button type="button" onClick={() => runProfileAction("fetch-metadata")}>Fetch Missing Metadata</button>}
                   <button type="button" onClick={() => runProfileAction("metadata")}>Metadata</button>
-                  <button type="button" onClick={() => runProfileAction("appearance")}>Appearance</button>
+
                   <button type="button" onClick={() => runProfileAction("refresh")} disabled={profileMediaActionLoading}>{profileMediaActionLoading ? "Refreshing…" : "Refresh Profile"}</button>
                   <button type="button" onClick={() => { setShowProfileOptions((value) => !value); setShowProfileArtworkActions(false); }}>Options ▸</button>
                   {showProfileOptions && (
@@ -10574,7 +10575,7 @@ function getLocalMediaExtraInfo(file = {}) {
   return match ? { category: match[0], evidence: value } : null;
 }
 
-function MovieDetail({ movie, movies = [], mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, movieLibraryAppearance, onOpenMovieAppearance }) {
+function MovieDetail({ movie, movies = [], mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, movieLibraryAppearance }) {
   const [currentMovie, setCurrentMovie] = useState(movie);
   const [tab, setTab] = useState("overview");
   const [playingMovie, setPlayingMovie] = useState(null);
@@ -11036,7 +11037,6 @@ return (
                 { id: "fix-match", label: "Fix Match", onClick: () => setFixMatchOpen(true) },
                 ...(movieSessionUser?.role !== "child" ? [{ id: "request-upgrade", label: ["owner", "admin"].includes(movieSessionUser?.role) ? "Find a better version" : "Request an upgrade", onClick: requestMovieUpgrade }] : []),
                 { id: "metadata", label: "Metadata", onClick: () => setTab("metadata") },
-                ...(onOpenMovieAppearance ? [{ id: "appearance", label: "Movie Appearance", onClick: onOpenMovieAppearance }] : []),
                 { id: "refresh-metadata", label: "Refresh Metadata", onClick: () => window.dispatchEvent(new CustomEvent("homestead-media-refresh-requested", { detail: { library: "movies", item: currentMovie } })) },
                 { id: "rescan-files", label: "Rescan Files", onClick: () => window.dispatchEvent(new CustomEvent("homestead-media-rescan-requested", { detail: { library: "movies", item: currentMovie } })) },
               ]}
@@ -11371,7 +11371,7 @@ function TVFixMatchModal({ show, onClose, onMatched }) {
   );
 }
 
-function TVShowDetail({ show, mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, tvLibraryAppearance, onOpenTvAppearance }) {
+function TVShowDetail({ show, mediaIndex, onBack, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, tvLibraryAppearance }) {
 const [matchOverride, setMatchOverride] = useState(undefined);
 const [fixMatchOpen, setFixMatchOpen] = useState(false);
 const [metadataOpen, setMetadataOpen] = useState(false);
@@ -11968,7 +11968,6 @@ return (
                 ...(canManageTvMetadata ? [{ id: "fix-match", label: "Fix Match", onClick: () => setFixMatchOpen(true) }] : []),
                 ...(tvSessionUser?.role && tvSessionUser.role !== "child" ? [{ id: "request-upgrade", label: ["owner", "admin"].includes(tvSessionUser.role) ? "Find better episodes" : "Request an upgrade", onClick: requestTvUpgrade }] : []),
                 { id: "metadata", label: "Metadata", onClick: () => setMetadataOpen(true) },
-                { id: "appearance", label: "Appearance", onClick: onOpenTvAppearance },
               ]}
             />
             {upgradeRequestStatus && <div className="request-status-pill">{upgradeRequestStatus === "sending" ? "Sending TV upgrade request…" : upgradeRequestStatus === "queued" ? "TV upgrade queued" : upgradeRequestStatus}</div>}
@@ -15874,8 +15873,8 @@ function SharedCollectionDetail({ collection, ownershipItems = [], sortMode, set
   );
 }
 
-export function MoviesPage({ studioOptions = {}, mediaIndex, setActiveLibrary, query, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, movieLibraryAppearance, onOpenMovieAppearance }) {
-  const studio = useHomeStudio({...studioOptions, movies:true, libraries:mediaIndex?.libraries});
+export function MoviesPage({ studioOptions = {}, mediaIndex, setActiveLibrary, query, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, movieLibraryAppearance }) {
+  const studio = useLibraryStudio(studioOptions, "movies", mediaIndex?.libraries);
   const design = studio.value;
 
 const metadataMatchIndex = useMemo(
@@ -16188,7 +16187,6 @@ useEffect(() => {
   requests={requests}
   setRequests={setRequests}
   movieLibraryAppearance={movieLibraryAppearance}
-  onOpenMovieAppearance={onOpenMovieAppearance}
 />
     );
   }
@@ -16261,11 +16259,9 @@ useEffect(() => {
   }
 
   return (
-    <div className="tv-page movie-studio" {...studio.props}
-      data-view={design.layout} data-width={design.tileSize} data-spacing={design.spacing}
-      data-font={design.titleSize} style={{...studio.props.style,'--ms-font':design.titleSize && design.titleSize+'px'}}>
+    <div className="tv-page movie-studio" {...(movieView === "all" ? studio.gridProps : {})}>
       {studio.panel([])}
-      {studio.media}
+      {movieView === "all" && studio.media}
       {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setMovieView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
       <MediaSectionTabs
   activeLibrary="movies"
@@ -16288,7 +16284,6 @@ useEffect(() => {
       <nav className="library-view-tabs" aria-label="Movie views">
         <button type="button" aria-current={movieView === "all" ? "page" : undefined} onClick={() => setMovieView("all")}>All Movies <span>{movies.length}</span></button>
         <button type="button" aria-current={movieView === "collections" ? "page" : undefined} onClick={() => setMovieView("collections")}>Collections <span>{collectionCountLabel}</span></button>
-        <button type="button" onClick={()=>studio.open()}>Appearance Studio</button>
         <SmartCollectionSuggestions model={suggestions} destinations={customCollections} onEdit={setCustomCollectionEditor} />
       </nav>
       <div className="movie-library-browser">
@@ -16368,7 +16363,8 @@ useEffect(() => {
   );
 }
 
-export function TVShowsPage({ mediaIndex, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, tvLibraryAppearance, onOpenTvAppearance }) {
+export function TVShowsPage({ studioOptions, mediaIndex, setActiveLibrary, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, tvLibraryAppearance }) {
+  const studio = useLibraryStudio(studioOptions, "tv", mediaIndex?.libraries);
 const metadataMatchIndex = useMemo(
   () => loadHomesteadMetadataMatches(),
   [metadataMatchesVersion]
@@ -16616,7 +16612,6 @@ useEffect(() => {
         requests={requests}
         setRequests={setRequests}
         tvLibraryAppearance={tvLibraryAppearance}
-        onOpenTvAppearance={onOpenTvAppearance}
       />
     );
   }
@@ -16690,7 +16685,9 @@ useEffect(() => {
   }
 
   return (
-    <div className="tv-page">
+    <div className="tv-page movie-studio" {...(tvView === "all" ? studio.gridProps : {})}>
+      {studio.panel([])}
+      {tvView === "all" && studio.media}
       {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={moviesForCollections} shows={shows} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setTvView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
 <MediaSectionTabs
   activeLibrary="tv"
@@ -16738,10 +16735,11 @@ useEffect(() => {
         <>
       {!filteredShows.length && <p className="library-empty-state">No TV shows match these filters.</p>}
       <AlphaJumpRail items={filteredShows} libraryId="tv" />
-      <ProgressiveLibraryGrid className="tv-grid alpha-aware-grid" libraryId="tv" items={filteredShows} getLetter={(item) => getAlphabetBucket(item.title)} renderItem={(show) => (
+      <ProgressiveLibraryGrid className="tv-grid alpha-aware-grid studio-grid" libraryId="tv" items={filteredShows} getLetter={(item) => getAlphabetBucket(item.title)} renderItem={(show) => (
 <button
             key={show.localId || show.id}
             className="tv-card simple-tv-card"
+            aria-label={show.title}
             data-alpha-library="tv"
             data-alpha-letter={getAlphabetBucket(show.title)}
             onClick={() => setSelectedShow(show)}
@@ -16749,7 +16747,9 @@ useEffect(() => {
             <LibraryPoster src={show.poster} />
 
             <div className="tv-card-overlay">
-              <h3>{show.title}</h3>
+              {studio.value.showTitle !== false && <h3>{show.title}</h3>}
+              {studio.value.showYear && show.year && <small>{show.year}</small>}
+              {studio.value.showOverview && <span className="ms-summary">{show.description}</span>}
             </div>
           </button>
 )} />
@@ -17883,7 +17883,7 @@ function SetupWizard({ onComplete, subscription = null, storage = null }) {
               <div><strong>Collections</strong><p>Mixed Movie/TV collections, universes, artwork, and editable watch orders.</p></div>
               <div><strong>Watchlist</strong><p>Default and named watchlists from Movie and TV detail pages.</p></div>
               <div><strong>Admin Dashboard</strong><p>Automation services, download-client queues, scanners, kiosk devices, and attention items.</p></div>
-              <div><strong>Appearance</strong><p>Open Home Appearance to choose the widgets shown on your dashboard.</p></div>
+              <div><strong>Appearance Studio</strong><p>Use the paintbrush on Home to choose dashboard sections and customize your theme.</p></div>
               <div><strong>Settings</strong><p>Change libraries, folders, metadata providers, and integrations later.</p></div>
               <div><strong>Privacy</strong><p>Private and Adult records remain isolated from public media surfaces.</p></div>
             </div>
@@ -19350,7 +19350,7 @@ const homeStatItems = [
           library: "home",
           title: "Home",
           stats: widgetEnabled("libraryStats") ? homeStatItems.map((stat) => `${stat.value} ${stat.label}`) : [],
-          headerActions: [{ id: "home-appearance", label: "Appearance Studio", icon: "◉" }],
+          headerActions: [{ id: "home-appearance", label: "Appearance Studio", icon: "paintbrush" }],
         },
       }));
     });
@@ -20575,7 +20575,7 @@ function YouTubeSeriesDetail({ series, artwork = "", banner = "", appearance = {
     <div className="youtube-series-detail">
       <header className="youtube-series-detail-header youtube-series-detail-header-with-banner" style={{ "--youtube-series-banner-opacity": appearance.opacity ?? 0.72, "--youtube-series-banner-darkness": appearance.darkness ?? 0.48, "--youtube-series-banner-blur": `${appearance.blur ?? 0}px` }}>
         {banner && <div className="youtube-series-detail-banner" aria-hidden="true" style={{ backgroundImage: `url("${String(banner).replaceAll('"', '%22')}")`, backgroundPosition: appearance.backgroundPosition || "center" }} />}
-        <div className="youtube-series-header-controls"><button className="secondary-button" type="button" onClick={onBack}>← Series</button><button className="global-search-icon-button app-ribbon-appearance-button" type="button" aria-label={`Customize ${series.title} appearance`} title="Appearance" onClick={() => setAppearanceOpen(true)}>◉</button></div>
+        <div className="youtube-series-header-controls"><button className="secondary-button" type="button" onClick={onBack}>← Series</button><button className="global-search-icon-button app-ribbon-appearance-button" type="button" aria-label={`Customize ${series.title} appearance`} title="Appearance Studio" onClick={() => setAppearanceOpen(true)}><Paintbrush /></button></div>
         <YouTubeArtwork className="youtube-series-detail-poster" candidates={[artwork, automaticPoster]} alt="" />
         <div><p className="eyebrow">YouTube Series</p><h1>{series.title}</h1><p>{seasonNames.length} season{seasonNames.length === 1 ? "" : "s"} · {series.videoCount} videos across your creators</p></div>
       </header>
@@ -20778,7 +20778,8 @@ const videos = [...(creator.videos || [])].sort((a, b) => {
 
           <div>
             <h1>{displayName}</h1>
-            <SharedMediaActionsMenu library="youtube" item={creator} extraActions={[{ id: "appearance", label: "Appearance", onClick: onOpenAppearance }]} />
+            <button type="button" className="global-search-icon-button" aria-label="Creator Appearance Studio" onClick={onOpenAppearance}><Paintbrush /></button>
+            <SharedMediaActionsMenu library="youtube" item={creator} />
 
             <div className="youtube-meta-row">
 <span>
@@ -20950,9 +20951,9 @@ function sortBooksInSeries(books = []) {
   });
 }
 
-function BookCard({ book, onClick }) {
+function BookCard({ book, onClick, design = {} }) {
   return (
-    <button className="person-card book-card" onClick={onClick}>
+    <button className="person-card book-card" aria-label={book.title} onClick={onClick}>
       <img
   src={book.cover || book.poster || "/placeholder-poster.jpg"}
   alt=""
@@ -20962,8 +20963,9 @@ function BookCard({ book, onClick }) {
 />
 
       <div className="person-card-body">
-        <h3>{book.title}</h3>
-
+        {design.showTitle !== false && <h3>{book.title}</h3>}
+        {design.showYear && book.year && <small>{book.year}</small>}
+        {design.showOverview && <span className="ms-summary">{book.description || book.overview}</span>}
         <div className="card-metadata">
           <p><strong>Author:</strong> {book.author}</p>
           {book.series && <p><strong>Series:</strong> {book.series}{book.seriesIndex ? ` · Book #${book.seriesIndex}` : ""}</p>}
@@ -23758,7 +23760,8 @@ function BookAuthorOverlay({ author, books = [], onClose, onOpenBook }) {
   );
 }
 
-function BooksPage({ mediaIndex, dashboardOpen, setDashboardOpen, setActiveLibrary, setNavBackAction, setHideSidebar, setHideLibraryHeader, setupConfig, setRequestedMediaToolPage, metadataMatchesVersion, metadataMatchesLoading = false, metadataMatchesError = "", setGlobalAudioTrack,}) {
+function BooksPage({ studioOptions, mediaIndex, dashboardOpen, setDashboardOpen, setActiveLibrary, setNavBackAction, setHideSidebar, setHideLibraryHeader, setupConfig, setRequestedMediaToolPage, metadataMatchesVersion, metadataMatchesLoading = false, metadataMatchesError = "", setGlobalAudioTrack,}) {
+  const studio = useLibraryStudio(studioOptions, "books", mediaIndex?.libraries);
   const [selectedBook, setSelectedBook] = useState(null);
   const [selectedAuthor, setSelectedAuthor] = useState("");
   const [tab, setTab] = useState("overview");
@@ -24208,7 +24211,9 @@ const hasAudiobook = audiobookFiles.length > 0;
   }
 
   return (
-    <div className="library-page books-library-page">
+    <div className="library-page books-library-page movie-studio" {...(libraryTab === "all" ? studio.gridProps : {})}>
+      {studio.panel([])}
+      {libraryTab === "all" && studio.media}
       {metadataMatchesLoading && <p role="status">Loading saved book matches…</p>}
       {metadataMatchesError && <p role="alert">{metadataMatchesError} <button type="button" onClick={() => window.dispatchEvent(new Event("homestead-metadata-match-updated"))}>Retry saved matches</button></p>}
 <MediaSectionTabs
@@ -24242,9 +24247,9 @@ const hasAudiobook = audiobookFiles.length > 0;
       )}
 
       {libraryTab === "all" && (
-        <ProgressiveLibraryGrid className="grid book-grid alpha-aware-grid" libraryId="books-all" items={bookWorks} getLetter={(item) => getAlphabetBucket(item.title)} renderItem={(book) => (
+        <ProgressiveLibraryGrid className="grid book-grid alpha-aware-grid studio-grid" libraryId="books-all" items={bookWorks} getLetter={(item) => getAlphabetBucket(item.title)} renderItem={(book) => (
           <div key={book.id} data-alpha-library="books-all" data-alpha-letter={getAlphabetBucket(book.title)}>
-            <BookCard book={book} onClick={() => setSelectedBook(book)} />
+            <BookCard design={studio.value} book={book} onClick={() => setSelectedBook(book)} />
           </div>
         )} />
       )}
@@ -46060,7 +46065,7 @@ function MediaLibraryAppearanceStudio({ library, values, onChange, onClose, onRe
       <button className="media-appearance-backdrop" type="button" aria-label="Close appearance" onClick={closeEditor} />
       <section className="media-appearance-card">
         <header>
-          <div><p className="eyebrow">{albumId ? "Album Settings" : scopeMode === "global" ? "Global Settings" : scopeMode === "page" ? "Page Settings" : "Library Settings"}</p><h2>{scopeMode === "page" && pageLabel ? pageLabel : label}</h2><span>{albumId ? "Changes apply only to this album. Reset restores inherited library settings." : scopeMode === "global" ? "Account defaults inherited by every library. Reset removes these overrides." : scopeMode === "page" ? "Saved for this user and this page. Reset restores inherited library settings." : "Saved for this user and inherited by every page in this library."}</span></div>
+          <div><p className="eyebrow">{albumId ? "Album Settings" : scopeMode === "global" ? "Global Settings" : scopeMode === "page" ? "Page Settings" : "Library Settings"}</p><h2>Appearance Studio · {scopeMode === "page" && pageLabel ? pageLabel : label}</h2><span>{albumId ? "Changes apply only to this album. Reset restores inherited library settings." : scopeMode === "global" ? "Account defaults inherited by every library. Reset removes these overrides." : scopeMode === "page" ? "Saved for this user and this page. Reset restores inherited library settings." : "Saved for this user and inherited by every page in this library."}</span></div>
           <button className="secondary-button" type="button" onClick={closeEditor}>Close</button>
         </header>
         <fieldset onPointerDown={(event) => { if (event.target.type === "range") previewBuffer.current.hold(); }} onPointerUp={() => previewBuffer.current.release()} onPointerCancel={() => previewBuffer.current.release()} onBlurCapture={(event) => { if (event.target.type === "range") commitPreview(); }} disabled={busy || !ready} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -46720,6 +46725,13 @@ function HomesteadApp({ sessionUser, onLogout }) {
     try { cacheAppearanceScope(localStorage, appearanceUserId, appearanceDeviceId, scope, saved); }
     catch (error) { console.warn("Appearance saved on server but browser cache failed", scope, error); setAppearanceStatus(appearanceScopeKey(scope), "Saved on server; browser cache unavailable."); return; }
     setAppearanceStatus(appearanceScopeKey(scope), "Saved.");
+  };
+  const libraryStudioOptions = {
+    account: userAppearanceConfig.pages?.[activeLibrary + ":studio"]?.homeStudio,
+    deviceKey: JSON.stringify(["homestead-" + activeLibrary, appearanceUserId, appearanceDeviceId]),
+    ready: userAppearanceReady,
+    onAdvanced: () => { setMediaAppearanceInitialTab("library"); setMediaAppearanceOpen(true); },
+    onSave: homeStudio => persistAppearanceScope({bucket:"pages",scopeId:activeLibrary + ":studio"}, {homeStudio}),
   };
   const previewScopedAppearance = (changes) => {
     const scope = editingAppearanceScope;
@@ -48968,7 +48980,7 @@ const floatingActions = {
           title={action.label || action.id}
           onClick={() => window.dispatchEvent(new CustomEvent("homestead-page-action", { detail: { library: activeLibrary, action: action.id } }))}
         >
-          {action.icon || "•"}
+          {action.icon === "paintbrush" ? <Paintbrush /> : action.icon || "•"}
         </button>
       ))}
 
@@ -49014,28 +49026,27 @@ const floatingActions = {
         filterActive={pageContext.library === activeLibrary && pageContext.filterSortActive}
         filterCount={pageContext.library === activeLibrary ? pageContext.filterSortCount : 0}
         onFilter={pageContext.library === activeLibrary && (pageContext.filterSort || pageContext.headerActions?.some(action => action.id === "collection-display")) ? () => window.dispatchEvent(new CustomEvent("homestead-page-action", { detail: { library: activeLibrary, action: pageContext.headerActions?.some(action => action.id === "collection-display") ? "collection-display" : "filter-sort" } })) : undefined}
-        onAppearance={() => {
-          if (pageContext.library === activeLibrary && pageContext.appearanceAction) {
-            window.dispatchEvent(new CustomEvent("homestead-page-action", { detail: { library: activeLibrary, action: pageContext.appearanceAction } }));
-          } else { setMediaAppearanceInitialTab("library"); setMediaAppearanceOpen(true); }
-        }}
       />}
-      {!["movies", "tv"].includes(activeLibrary) && supportsLibraryAppearance(activeLibrary) && (
+      {supportsLibraryAppearance(activeLibrary) && (
         <button
           className="global-search-icon-button app-ribbon-appearance-button"
           type="button"
           aria-label={`Customize ${activePhotoAlbum?.name || active?.name || "library"} appearance`}
-          title="Appearance"
+          title="Appearance Studio"
           onClick={() => {
+            if (!window.dispatchEvent(new CustomEvent("homestead-library-studio", {detail:activeLibrary,cancelable:true}))) return;
             if (pageContext.library === activeLibrary && pageContext.appearanceAction) {
               window.dispatchEvent(new CustomEvent("homestead-page-action", { detail: { library: activeLibrary, action: pageContext.appearanceAction } }));
               return;
             }
-            setMediaAppearanceInitialTab("library");
+            const tvDetail = activeLibrary === "tv" && activeAppearancePageScope.startsWith("tv:");
+            const movieDetail = activeLibrary === "movies" && activeAppearancePageScope.startsWith("movie:");
+            if (tvDetail) setMediaAppearanceScope("page");
+            setMediaAppearanceInitialTab(tvDetail || movieDetail ? "detail" : "library");
             setMediaAppearanceOpen(true);
           }}
         >
-          ◉
+          <Paintbrush />
         </button>
       )}
 
@@ -49274,14 +49285,9 @@ const floatingActions = {
     ) : activeLibrary === "adultTV" ? (
       <LiveTVPage setActiveLibrary={setActiveLibrary} setNavBackAction={setNavBackAction} setupConfig={setupConfig} mode="adult" setHideSidebar={setHideSidebar}/>
     ) : activeLibrary === "movies" ? ( 
-      <MoviesPage key={appearanceUserId} studioOptions={{
-        account: userAppearanceConfig.pages?.["movies:studio"]?.homeStudio,
-        deviceKey: JSON.stringify(["homestead-movies", appearanceUserId, appearanceDeviceId]),
-        ready: userAppearanceReady,
-        onSave: homeStudio => persistAppearanceScope({bucket:"pages",scopeId:"movies:studio"}, {homeStudio}),
-      }} mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} query={query} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setupConfig={setupConfig} metadataMatchesVersion={metadataMatchesVersion} setRequestedMediaToolPage={setRequestedMediaToolPage} movieLibraryAppearance={mediaLibraryAppearance} onOpenMovieAppearance={() => { setMediaAppearanceInitialTab("detail"); setMediaAppearanceOpen(true); }}/>
+      <MoviesPage key={appearanceUserId} studioOptions={libraryStudioOptions} mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} query={query} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setupConfig={setupConfig} metadataMatchesVersion={metadataMatchesVersion} setRequestedMediaToolPage={setRequestedMediaToolPage} movieLibraryAppearance={mediaLibraryAppearance}/>
     ) : activeLibrary === "tv" ? (
-      <TVShowsPage mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} tvLibraryAppearance={mediaLibraryAppearance} onOpenTvAppearance={() => { setMediaAppearanceScope(activeAppearancePageScope.startsWith("tv:") ? "page" : "library"); setMediaAppearanceInitialTab("detail"); setMediaAppearanceOpen(true); }}/>
+      <TVShowsPage key={appearanceUserId} studioOptions={libraryStudioOptions} mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} tvLibraryAppearance={mediaLibraryAppearance}/>
     ) : activeLibrary === "youtube" ? (
       <YouTubePage setHideSidebar={setHideSidebar} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setActiveLibrary={setActiveLibrary} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} mediaIndex={mediaIndex} watchlist={watchlist} setWatchlist={setWatchlist} onOpenYouTubeAppearance={() => { setMediaAppearanceInitialTab("library"); setMediaAppearanceOpen(true); }}/>
 	) : activeLibrary === "photos" ? (
@@ -49289,7 +49295,7 @@ const floatingActions = {
 	) : activeLibrary === "music" ? (
 	  <MusicPage mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setActiveLibrary={setActiveLibrary} setHideLibraryHeader={setHideLibraryHeader} setHideSidebar={setHideSidebar} selectedArtist={selectedArtist} setSelectedArtist={setSelectedArtist} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} setGlobalAudioTrack={setGlobalAudioTrack} metadataMatchesVersion={metadataMatchesVersion}/>
 	) : activeLibrary === "books" ? (
-	  <BooksPage metadataMatchesLoading={metadataMatchesLoading} metadataMatchesError={metadataMatchesError} mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setActiveLibrary={setActiveLibrary} setNavBackAction={setNavBackAction} setHideSidebar={setHideSidebar} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} setGlobalAudioTrack={setGlobalAudioTrack}/>
+	  <BooksPage key={appearanceUserId} studioOptions={libraryStudioOptions} metadataMatchesLoading={metadataMatchesLoading} metadataMatchesError={metadataMatchesError} mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setActiveLibrary={setActiveLibrary} setNavBackAction={setNavBackAction} setHideSidebar={setHideSidebar} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} setGlobalAudioTrack={setGlobalAudioTrack}/>
 	) : activeLibrary === "inventory" ? (
 	  <InventoryPage setupConfig={setupConfig} setActiveLibrary={setActiveLibrary} onNewIntake={(request = {}) => setIntakeRequest({ mode: request.mode || "home", preset: request.preset || {}, key: Date.now() })} />
 	) : activeLibrary === "ai" ? (

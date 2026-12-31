@@ -101,11 +101,11 @@ struct AdultProfileDetails: View {
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Appearance", systemImage: "paintpalette") { tool = .appearance }.disabled(preferencesKey == nil)
-                        if canEdit { Button("Edit Profile", systemImage: "pencil") { tool = .edit } }
-                    } label: { Image(systemName: "pencil").frame(minWidth: 44, minHeight: 44) }
-                        .accessibilityLabel("Profile appearance and editing")
+                    Button { tool = .appearance } label: { Image(systemName: "paintbrush").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Profile Appearance Studio").disabled(preferencesKey == nil)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if canEdit { Button("Edit Profile", systemImage: "pencil") { tool = .edit }.labelStyle(.iconOnly) }
                 }
             }
             .sheet(item: $tool) { selected in

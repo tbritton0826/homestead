@@ -13,9 +13,9 @@ extension HomeLook {
 
 @MainActor @Observable
 final class HomeStudioState {
-    let movies: Bool
-    init(movies: Bool = false) { self.movies = movies }
-    private var scope: String { movies ? "movies" : "home" }
+    let scope: String
+    init(scope: String = "home") { self.scope = scope }
+    var isLibrary: Bool { scope != "home" }
     var account = HomeDesign()
     var device = HomeDesign()
     var draft = HomeDesign()
@@ -49,7 +49,7 @@ final class HomeStudioState {
         guard let key, let client = model.client else { return }
         guard let reply: HomeStudioResponse = try? await client.request("api/appearance/config", timeout: 10),
               reply.ok, token == generation, model.client === client, model.appearanceKey == key, !Task.isCancelled else { return }
-        account = movies ? reply.movieDesign : reply.design
+        account = reply.design(for: scope)
         ready = true
         UserDefaults.standard.set(try? JSONEncoder().encode(account), forKey: key + ".\(scope).account")
     }
@@ -77,7 +77,7 @@ final class HomeStudioState {
                 let reply: HomeStudioResponse = try await client.request("api/appearance/config", method: "PATCH", body: body)
                 guard token == generation, model.client === client, key == model.appearanceKey else { return }
                 guard reply.ok else { throw CancellationError() }
-                account = movies ? reply.movieDesign : reply.design
+                account = reply.design(for: scope)
                 UserDefaults.standard.set(try JSONEncoder().encode(account), forKey: key + ".\(scope).account")
             }
             editing = false
@@ -185,6 +185,7 @@ struct HomeStudioSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    Text(MediaCategory(rawValue: studio.scope)?.title ?? "Home").font(.headline)
                     Picker("Save for", selection: Binding(get: { studio.local }, set: { next in
                         if next != studio.local {
                             if studio.modified { confirmSwitch = true } else { studio.begin(local: next) }
@@ -230,7 +231,7 @@ struct HomeStudioSheet: View {
                 Section("Layout") {
                     slider("Poster width", \.tileSize, fallback: 140, range: 96...220)
                     slider("Spacing", \.spacing, fallback: 14, range: 6...32)
-                    if studio.movies {
+                    if studio.isLibrary {
                         Picker("View", selection: Binding(get: { studio.effective.layout ?? "grid" },
                                                           set: { studio.draft.layout = $0 })) {
                             Text("Grid").tag("grid")
@@ -242,13 +243,13 @@ struct HomeStudioSheet: View {
                         toggle("Titles", \.showTitle)
                         toggle("Release years", \.showYear)
                         toggle("Descriptions", \.showOverview, fallback: false)
-                        Text("Choose a photo, theme music or trailer from Banner on each movie’s detail page.").font(.caption)
+                        if studio.scope != "books" { Text("Choose a photo, theme music or trailer from Banner on each title’s detail page.").font(.caption) }
                     } else {
                         toggle("Grid instead of scrolling rows", \.grid, fallback: false)
                         toggle("Recently Added first", \.recentFirst, fallback: false)
                     }
                 }
-                if !studio.movies {
+                if !studio.isLibrary {
                     Section("Sections") {
                         toggle("Library counts", \.libraryStats)
                         toggle("Continue", \.continueWatching)

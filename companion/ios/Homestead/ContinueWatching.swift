@@ -7,6 +7,7 @@ struct ContinueWatching: View {
     let media: [MediaItem]
     let refreshedAt: Date?
     var hidesEmpty = false
+    var libraryLoading = false
     var design = HomeDesign()
     @State private var entries: [(ProfileMediaFile, PlaybackPosition)] = []
     @State private var error: String?
@@ -18,14 +19,16 @@ struct ContinueWatching: View {
     @State private var artworkByFile: [String: String] = [:]
     var body: some View {
         VStack(spacing: 0) {
-          if loading || !hidesEmpty || !entries.isEmpty || !reading.isEmpty || error != nil {
+          if (loading && !libraryLoading) || !hidesEmpty || !entries.isEmpty || !reading.isEmpty || error != nil {
            VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Continue").font(.title2.bold())
                 Spacer()
                 Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh media in progress").disabled(loading)
             }
-            if loading && entries.isEmpty && reading.isEmpty { ProgressView("Loading media in progress…") }
+            if loading && entries.isEmpty && reading.isEmpty {
+                if !libraryLoading { ProgressView("Loading media in progress…") }
+            }
             else if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             else if entries.isEmpty && reading.isEmpty { Text("No media in progress.").foregroundStyle(.secondary) }
             HomeShelf(design: design, defaultGap: nil) {

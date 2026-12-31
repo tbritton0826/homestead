@@ -1,11 +1,11 @@
 import SwiftUI
 
-struct MovieBrowser: View {
+struct StudioLibraryBrowser: View {
     @Environment(\.homesteadAppearance) private var appearance
     @Bindable var model: CompanionModel
     let items: [MediaItem]
     @Binding var limit: Int
-    @State private var studio = HomeStudioState(movies: true)
+    @Bindable var studio: HomeStudioState
     @State private var video = HomeLoop()
     @State private var audio = HomeLoop()
     @State private var visible = false
@@ -78,11 +78,7 @@ struct MovieBrowser: View {
                     Text("\(items.count) items").font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
                     playbackControls
-                    Button {
-                        audio.stop()
-                        studio.begin(local: true)
-                    } label: { Image(systemName: "paintbrush").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Movies Appearance Studio")
+
                 }
                 if design.layout == "carousel" {
                     ScrollView(.horizontal) {
@@ -112,6 +108,7 @@ struct MovieBrowser: View {
             .onAppear { visible = true }
             .onDisappear { visible = false; audio.stop(); video.stop() }
             .onChange(of: phase) { _, next in if next != .active { audio.stop() } }
+            .onChange(of: studio.editing) { _, editing in if editing { audio.stop() } }
             .onChange(of: music) { _, _ in audio.stop() }
             .task(id: activeVideo) {
                 video.stop()
@@ -139,7 +136,8 @@ private struct MovieTile: View {
             design.showOverview != true && design.titleSize == nil {
             MediaPoster(item: item, client: client)
         } else {
-            let caption = MediaPoster.movieCaption(title: item.title, year: item.year)
+            let caption = item.category == .movies ? MediaPoster.movieCaption(title: item.title, year: item.year)
+                : (title: item.title, year: item.year)
             let layout = list ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
             layout {
                 PosterTile(title: "", subtitle: "", path: item.poster, symbol: item.category.symbol, client: client, artworkOnly: true)

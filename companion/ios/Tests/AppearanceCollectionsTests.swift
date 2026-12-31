@@ -5,6 +5,15 @@ final class AppearanceCollectionsTests: XCTestCase {
     private func value(_ json: String) throws -> IndexValue {
         try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8))
     }
+    func testLibraryStudioScopesAreIndependent() throws {
+        let payload = ##"{"ok":true,"config":{"pages":{"tv:studio":{"homeStudio":{"layout":"list"}},"books:studio":{"homeStudio":{"layout":"carousel"}}}}}"##
+        let response = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(payload.utf8))
+        XCTAssertEqual(response.design(for: "tv").layout, "list")
+        XCTAssertEqual(response.design(for: "books").layout, "carousel")
+        XCTAssertNil(response.design(for: "movies").layout)
+        XCTAssertNil(response.design.layout)
+    }
+
     func testMovieStudioScope() throws {
         let moviesJSON = ##"{"ok":true,"config":{"pages":{"movies:studio":{"homeStudio":{"layout":"list","showTitle":false,"showOverview":true,"showYear":true,"titleSize":17,"spacing":16}}}}}"##
         let response = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(moviesJSON.utf8))

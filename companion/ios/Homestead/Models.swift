@@ -129,7 +129,9 @@ struct HomeStudioResponse: Decodable {
     struct Configuration: Decodable {
         struct Pages: Decodable {
             struct Page: Decodable { let homeStudio: HomeDesign? }
-            enum CodingKeys: String, CodingKey { case home = "home:studio", movies = "movies:studio" }
+            enum CodingKeys: String, CodingKey { case home = "home:studio", movies = "movies:studio", tv = "tv:studio", books = "books:studio" }
+            let tv: Page?
+            let books: Page?
             let movies: Page?
             let home: Page?
         }
@@ -137,6 +139,14 @@ struct HomeStudioResponse: Decodable {
     }
     let ok: Bool
     let config: Configuration
+    func design(for scope: String) -> HomeDesign {
+        switch scope {
+        case "movies": return movieDesign
+        case "tv": return (config.pages?.tv?.homeStudio ?? HomeDesign()).over(HomeDesign())
+        case "books": return (config.pages?.books?.homeStudio ?? HomeDesign()).over(HomeDesign())
+        default: return design
+        }
+    }
     var movieDesign: HomeDesign { (config.pages?.movies?.homeStudio ?? HomeDesign()).over(HomeDesign()) }
     var design: HomeDesign { (config.pages?.home?.homeStudio ?? HomeDesign()).over(HomeDesign()) }
 }

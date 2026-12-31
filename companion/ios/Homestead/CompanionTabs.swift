@@ -9,6 +9,7 @@ struct CompanionTabs: View {
     @State private var category: MediaCategory?
     @State private var showAdd = false
     @State private var showSettings = false
+    @State private var showStudio = false
     @State private var showSearch = false
     @State private var searchAfterAdd = false
     @State private var familySection: FamilySection = .home
@@ -59,6 +60,8 @@ struct CompanionTabs: View {
         .onChange(of: model.adultPrivacy.hidden) { _, hidden in
             if hidden { tab = 0; showAdd = false; showSearch = false }
         }
+        .environment(\.openAppearanceStudio, { showStudio = true })
+        .sheet(isPresented: $showStudio) { AppAppearanceStudio(model: model) }
         .environment(\.openGlobalSearch, { showSearch = true })
         .sheet(isPresented: $showSearch) {
             NativeSearchPage(client: model.client, onClose: { showSearch = false }, ownedItems: model.media).id(model.adultPrivacy.hidden)
@@ -195,7 +198,9 @@ private struct HomeDashboard: View {
                             if design.recentlyAdded != false { recentShelf }
                         } else if design.continueWatching != false, let client = model.client {
                             ContinueWatching(client: client, media: model.media, refreshedAt: model.mediaUpdatedAt,
-                                             hidesEmpty: true, design: design).id(model.adultPrivacy.hidden)
+                                             hidesEmpty: true, libraryLoading: MediaLoadingPresentation.showsOverlay(
+                                                tab: 0, busy: model.mediaBusy, loaded: model.mediaLoaded,
+                                                connectionFailed: model.connectionError != nil), design: design).id(model.adultPrivacy.hidden)
                         }
                     }
                 }.padding().padding(.bottom, 90).frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
@@ -247,6 +252,22 @@ private struct HomeDashboard: View {
 }
 
 private struct MediaLibrary: View {
+    @Environment(\.openAppearanceStudio) private var defaultStudio
+    @State private var moviesStudio = HomeStudioState(scope: "movies")
+    @State private var tvStudio = HomeStudioState(scope: "tv")
+    @State private var booksStudio = HomeStudioState(scope: "books")
+    private var activeStudio: HomeStudioState? {
+        switch category {
+        case .movies: return moviesStudio
+        case .tv: return tvStudio
+        case .books: return booksStudio
+        default: return nil
+        }
+    }
+    private func editAppearance() {
+        if let activeStudio { activeStudio.begin(local: true) }
+        else { defaultStudio?() }
+    }
     @Bindable var model: CompanionModel
     @Binding var category: MediaCategory?
     @State private var limit = 100
@@ -258,8 +279,8 @@ private struct MediaLibrary: View {
     var body: some View {
         NavigationStack {
             Group {
-                if category == .movies {
-                    MovieBrowser(model: model, items: filtered, limit: $limit)
+                if let activeStudio {
+                    StudioLibraryBrowser(model: model, items: filtered, limit: $limit, studio: activeStudio).id(activeStudio.scope)
                 } else {
                     ScrollView { VStack(alignment: .leading, spacing: 16) {
                         MediaLoadStatus(model: model)
@@ -304,7 +325,8 @@ private struct MediaLibrary: View {
                             ForEach(MediaCategory.allCases) { Text($0.title).tag(Optional($0)) }
                         }.pickerStyle(.menu)
                     }
-                }.background { HomesteadBackdrop() }
+                }.environment(\.openAppearanceStudio, editAppearance)
+                    .background { HomesteadBackdrop() }
             }
             .listRowSpacing(8)
             .homesteadCanvas()
@@ -492,34 +514,15 @@ struct MediaDetails: View {
 }
 
 private struct CompanionSettings: View {
+    @State private var editingAppearance = false
     @AppStorage("homestead.profilePosterMetadata") private var showPosterMetadata = true
     @State private var pinAction: AdultPrivacySettings.PINAction?
     @Bindable var model: CompanionModel
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("Theme", selection: $model.appearance.theme) {
-                        ForEach(AppearancePreferences.Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    Picker("Accent color", selection: $model.appearance.accent) {
-                        ForEach(AppearancePreferences.Accent.allCases, id: \.self) { color in
-                            Label { Text(color.rawValue) } icon: {
-                                Circle().fill(AppearancePreferences(accent: color).color).frame(width: 16, height: 16)
-                            }.tag(color)
-                        }
-                    }
-                    Picker("Surfaces", selection: $model.appearance.surface) {
-                        ForEach(AppearancePreferences.Surface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    HStack {
-                        Image(systemName: "play.rectangle.fill").foregroundStyle(model.appearance.color)
-                        Text("Your Homestead").font(.headline)
-                        Spacer()
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(model.appearance.color)
-                    }.padding().homesteadControl().accessibilityLabel("Appearance preview")
-                    Button("Reset appearance") { model.appearance = AppearancePreferences() }
-                } header: { Text("Appearance") } footer: { Text("Saved for this account on this device.") }
+                Button { editingAppearance = true } label: { Label("Appearance Studio", systemImage: "paintbrush") }
+                    .sheet(isPresented: $editingAppearance) { AppAppearanceStudio(model: model) }
                 Section {
                     Toggle("Show poster metadata", isOn: $showPosterMetadata)
                 } header: { Text("Profile posters") } footer: { Text("Show compact size and age pills on Adult profile posters. Hidden fields remain private.") }
@@ -560,5 +563,52 @@ private struct CompanionSettings: View {
         .sheet(item: $pinAction) { action in
             PINPrompt(privacy: model.adultPrivacy, action: action, client: model.client).interactiveDismissDisabled()
         }
+    }
+}
+
+private struct AppAppearanceStudio: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: CompanionModel
+    @State private var draft: AppearancePreferences
+    init(model: CompanionModel) {
+        self.model = model
+        _draft = State(initialValue: model.appearance)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Theme", selection: $draft.theme) {
+                        ForEach(AppearancePreferences.Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Accent color", selection: $draft.accent) {
+                        ForEach(AppearancePreferences.Accent.allCases, id: \.self) { color in
+                            Label { Text(color.rawValue) } icon: {
+                                Circle().fill(AppearancePreferences(accent: color).color).frame(width: 16, height: 16)
+                            }.tag(color)
+                        }
+                    }
+                    Picker("Surfaces", selection: $draft.surface) {
+                        ForEach(AppearancePreferences.Surface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    HStack {
+                        Image(systemName: "play.rectangle.fill").foregroundStyle(draft.color)
+                        Text("Your Homestead").font(.headline)
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(draft.color)
+                    }.padding().homesteadControl().accessibilityLabel("Appearance preview")
+                    Button("Reset appearance") { draft = AppearancePreferences() }
+                } header: { Text("Appearance") } footer: { Text("Saved for this account on this device.") }
+            }
+            .environment(\.homesteadAppearance, draft)
+            .tint(draft.color)
+            .navigationTitle("Appearance Studio").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { model.appearance = draft; dismiss() }
+                }
+            }
+        }.presentationDetents([.medium, .large])
     }
 }

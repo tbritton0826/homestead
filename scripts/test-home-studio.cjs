@@ -48,3 +48,15 @@ test('Movies and iOS share caption settings, with bounded per-device overrides',
   assert.deepEqual({...input,...device},{...input,layout:'carousel',showYear:false,titleSize:24});
   assert.deepEqual(cleanHome({layout:'unsupported',showTitle:'yes'}),{});
 });
+
+test('The ribbon owns the library paintbrush and settings retain filters and diagnostics',()=>{
+  const actions=fs.readFileSync('src/components/LibrarySettingsMenu.jsx','utf8');
+  assert.doesNotMatch(actions,/onAppearance/);
+  assert.match(actions,/onFilter/);
+  assert.match(actions,/onDiagnostics/);
+  const app=fs.readFileSync('src/App.jsx','utf8');
+  assert.match(app,/homestead-library-studio/);
+  for (const library of ['movies','tv','books']) {
+    assert.ok(app.includes('useLibraryStudio(studioOptions, "'+library+'"'));
+  }
+});
