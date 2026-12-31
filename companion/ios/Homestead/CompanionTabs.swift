@@ -382,8 +382,10 @@ struct PosterTile: View {
                 .overlay { RoundedRectangle(cornerRadius: 14).stroke(appearance.color.opacity(0.25), lineWidth: 1) }
                 .accessibilityHidden(true)
                 .overlay(alignment: .bottomLeading) { PosterMetadataOverlay(metadata: overlayMetadata) }
-            if !artworkOnly { Text(title).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true) }
-                .foregroundStyle(.primary)
+            if !artworkOnly {
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                    .foregroundStyle(.primary)
+            }
             if !subtitle.isEmpty { Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
