@@ -9294,6 +9294,7 @@ function SeerrMediaDetail({ item, onBack, requests, setRequests, setSelectedTmdb
   const [seasonError, setSeasonError] = useState("");
   const [extrasOpen, setExtrasOpen] = useState(false);
   const requestBusy = useRef(false);
+  const [historySubmitted, setHistorySubmitted] = useState(false);
   const mounted = useRef(true);
 
   const mediaType = item.mediaType === "tv" ? "tv" : "movie";
@@ -9307,6 +9308,7 @@ function SeerrMediaDetail({ item, onBack, requests, setRequests, setSelectedTmdb
     let stopped = false, busy = false;
     const controller = new AbortController();
     mounted.current = true;
+    setHistorySubmitted(false); setRequestStatus(null);
     setMediaDetails(null); setLiveState(null); setActiveTrailer(null); setCollectionOpen(false); setCollectionDetails(null); setCollectionError(""); setTrailerError(""); setSyncError(""); setMediaDetailsLoading(true);
     async function refresh() {
       if (stopped || busy || document.hidden) return;
@@ -9494,13 +9496,37 @@ const downloadProgress = knownState ? { percent: knownState.percent, eta: knownS
   return { entry, percent, eta };
 })() : null;
 
-  async function requestFromServer() {
-    if (requestBusy.current || requestButtonDisabled) return;
+  const canReset = alreadyRequested && liveState?.status === "discovery" && !syncError &&
+    !hasDownloads && !["requesting", "removing"].includes(requestStatus) && !historySubmitted;
+
+  async function removeHistory() {
+    if (!canReset || requestBusy.current || !window.confirm("Remove " + title + " from your Homestead request history? Media files will be kept.")) return;
+    requestBusy.current = true;
+    setRequestStatus("removing");
+    try {
+      const response = await fetch("/api/requests/remove", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaType, tmdbId: item.id }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || "Removal failed.");
+      if (!mounted.current) return;
+      setRequests(current => ({ ...current, [requestBucket]: (current[requestBucket] || []).filter(
+        row => String(row.tmdbId) !== String(item.id) && row.id !== "tmdb-" + item.id) }));
+      setRequestStatus(null);
+      window.dispatchEvent(new Event("homestead-request-updated"));
+    } catch (error) { if (mounted.current) setRequestStatus("error: " + error.message); }
+    finally { requestBusy.current = false; }
+  }
+
+  async function requestFromServer(retry = false) {
+    if (requestBusy.current || (retry ? !canReset : requestButtonDisabled)) return;
+    if (retry && !window.confirm("Send a new request for " + title + (mediaType === "tv" ? " (all seasons)" : "") + "?")) return;
     requestBusy.current = true; setRequestStatus("requesting");
     try {
       const response = await fetch(`/api/integrations/seerr/request/${mediaType}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tmdbId: item.id, fromSearch: true, title, poster }),
+        body: JSON.stringify({ tmdbId: item.id, fromSearch: true, retry, title, poster }),
       });
       const data = await response.json();
       if (!response.ok || data.ok === false) throw new Error(data.message || "Request failed.");
@@ -9509,6 +9535,7 @@ const downloadProgress = knownState ? { percent: knownState.percent, eta: knownS
         ...(current?.[requestBucket] || []).filter((row) => String(row.tmdbId) !== String(item.id)),
         data.request || { id: `tmdb-${item.id}`, tmdbId: item.id, mediaType, title, poster, status: "requested", requestedAt: new Date().toISOString() },
       ] }));
+      setHistorySubmitted(true);
       setRequestStatus("requested");
       window.dispatchEvent(new Event("homestead-request-updated"));
     } catch (error) { if (mounted.current) setRequestStatus(`error: ${error.message}`); }
@@ -9606,15 +9633,19 @@ const downloadProgress = knownState ? { percent: knownState.percent, eta: knownS
 </div> 
 
             <div className="seerr-action-row">
+              {canReset ? <>
+                <button type="button" className="primary-button" onClick={() => requestFromServer(true)}>Request Again</button>
+                <button type="button" className="secondary-button" onClick={removeHistory}>Remove Request</button>
+              </> : (
               <button
                 className={`primary-button request-server-button media-action-status ${mediaStatus} ${mediaStatus === "downloading" ? "with-inline-progress" : ""}`}
                 type="button"
                 disabled={requestButtonDisabled}
-                onClick={requestFromServer}
+                onClick={() => requestFromServer(false)}
               >
                 <span className="request-button-label"><span>{requestButtonLabel}</span>{mediaStatus === "downloading" && downloadProgress?.percent != null && <strong>{Math.round(downloadProgress.percent)}%</strong>}</span>
                 {mediaStatus === "downloading" && downloadProgress?.percent != null && <span className="request-button-progress-track" aria-hidden="true"><span style={{ width: `${downloadProgress.percent}%` }} /></span>}
-              </button>
+              </button>)}
 
               {mediaType === "tv" && <button className="secondary-button" type="button" onClick={() => setSeasonOpen(true)}>
                 Seasons{seasonStates.length ? ` (${seasonStates.length})` : ""}
@@ -9632,7 +9663,7 @@ const downloadProgress = knownState ? { percent: knownState.percent, eta: knownS
             </div>
             {mediaStatus !== "missing" && mediaStatus !== "discovery" && <div className="request-progress-card" aria-live="polite">
               <RequestStatePill row={{ ...knownState, status: mediaStatus }} />
-              <p>{requestStatus === "requesting" ? "Sending request…" : knownState?.message || "Waiting for updated request status."}</p>
+              <p>{requestStatus === "requesting" ? "Sending request…" : canReset ? "Only your Homestead history remains. You can request this title again." : knownState?.message || "Waiting for updated request status."}</p>
               {knownState?.percent != null && ["downloading", "importing"].includes(mediaStatus) && <progress value={knownState.percent} max="100" aria-label="Download progress" />}
               {knownState?.eta && <small>ETA {String(knownState.eta)}</small>}
               {knownState?.checkedAt && <small>Checked {formatHomesteadTime(knownState.checkedAt)}</small>}

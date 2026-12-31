@@ -5847,6 +5847,16 @@ app.post("/api/requests/search-again", homesteadAccess.requireSession, async (re
   }
 });
 
+const manageHistory = require("./src/server/request-history.cjs").guard({
+  access: homesteadAccess, readRequests, reader: seerrReader, reconcile: reconcileSeerrRequest,
+  save(data) {
+    const temp = requestsPath + ".remove.tmp";
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2));
+    fs.renameSync(temp, requestsPath);
+  },
+});
+app.post("/api/requests/remove", homesteadAccess.requireSession, manageHistory("remove"));
+
 app.get("/api/integrations/seerr/media/:mediaType/:tmdbId/status", homesteadAccess.requireSession, async (req, res) => {
   const type = req.params.mediaType === "tv" ? "tv" : "movie", library = type === "tv" ? "tv" : "movies";
   if (!homesteadAccess.canAccessLibrary(req, library)) return res.status(403).json({ ok: false, message: "Library access denied." });
@@ -6012,7 +6022,8 @@ function persistSeerrSearchRequest(req, mediaType) {
     const rows = Array.isArray(data[bucket]) ? data[bucket] : [];
     const existing = rows.find((row) => (String(row?.tmdbId) === String(tmdbId) || row?.id === record.id) &&
       (String(row?.requestedByUserId || "") === userId || (user?.role === "owner" && !row?.requestedByUserId)));
-    if (existing) return { request: existing };
+    if (existing && !req.historyRetry) return { request: existing };
+    if (existing) rows.splice(rows.indexOf(existing), 1);
     data[bucket] = [...rows, record];
     fs.mkdirSync(dataDir, { recursive: true });
     fs.writeFileSync(requestsPath, JSON.stringify(data, null, 2));
@@ -6024,7 +6035,7 @@ function persistSeerrSearchRequest(req, mediaType) {
   }
 }
 
-app.post("/api/integrations/seerr/request/movie", homesteadAccess.requireSession, async (req, res) => {
+app.post("/api/integrations/seerr/request/movie", homesteadAccess.requireSession, manageHistory("movie"), async (req, res) => {
   try {
     if (!homesteadAccess.canAccessLibrary(req, "movies")) return res.status(403).json({ ok: false, message: "Library access denied." });
     const { tmdbId } = req.body;
@@ -6080,7 +6091,7 @@ app.post("/api/integrations/seerr/request/movie", homesteadAccess.requireSession
   }
 });
 
-app.post("/api/integrations/seerr/request/tv", homesteadAccess.requireSession, async (req, res) => {
+app.post("/api/integrations/seerr/request/tv", homesteadAccess.requireSession, manageHistory("tv"), async (req, res) => {
   try {
     if (!homesteadAccess.canAccessLibrary(req, "tv")) return res.status(403).json({ ok: false, message: "Library access denied." });
     const { tmdbId } = req.body;

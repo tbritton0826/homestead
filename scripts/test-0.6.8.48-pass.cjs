@@ -10,7 +10,7 @@ const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const recognition = fs.readFileSync(path.join(root, "src", "server", "schedule-recognition.cjs"), "utf8");
 
-assert.equal(pkg.version, "0.6.8.74");
+assert.equal(pkg.version, "0.6.8.75");
 assert.match(recognition, /function parsePersonalScheduleText/);
 assert.match(recognition, /mode: "personal-list"/);
 assert.match(recognition, /datedEntry <= rememberedDate/);

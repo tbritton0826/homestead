@@ -10,9 +10,9 @@ const server = read("server.cjs");
 const app = read("src/App.jsx");
 const css = read("src/App.css");
 
-assert.equal(pkg.version, "0.6.8.74");
-assert.equal(lock.version, "0.6.8.74");
-assert.equal(lock.packages[""].version, "0.6.8.74");
+assert.equal(pkg.version, "0.6.8.75");
+assert.equal(lock.version, "0.6.8.75");
+assert.equal(lock.packages[""].version, "0.6.8.75");
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.57-pass.cjs"));
 assert(pkg.scripts["test:full-pass"].includes("test-0.6.8.58-pass.cjs"));
 
