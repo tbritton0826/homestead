@@ -127,7 +127,7 @@ struct RequestQueuePage: View {
             if canManage {
                 Button("Manage torrents", systemImage: "arrow.down.circle") { manage = true }
             }
-            if busy { HomesteadLoadingCard(message: rows.isEmpty ? "Loading saved requests…" : "Updating live progress…") }
+            if busy && rows.isEmpty && !live { HomesteadLoadingCard(message: "Loading saved requests…") }
             if !live && !rows.isEmpty { Text("Saved requests — live progress has not refreshed yet.").font(.footnote).foregroundStyle(.secondary) }
             if let error { Text(error).foregroundStyle(.orange) }
             ForEach(warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
@@ -142,7 +142,7 @@ struct RequestQueuePage: View {
                     }
                 }
             }
-            if rows.isEmpty && !busy && error == nil { Text("No requests for this account yet.") }
+            if rows.isEmpty && (!busy || live) && error == nil { Text("No requests for this account yet.") }
         }.navigationTitle("Requests").navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $manage, onDismiss: { Task { await refresh() } }) {
                 TorrentManagerSheet(client: client)
