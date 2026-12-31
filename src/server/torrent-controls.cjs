@@ -58,7 +58,7 @@ function eligible(release, job) {
   return JSON.stringify(unique(release.episodeNumbers)) === JSON.stringify(job.numbers);
 }
 
-function install(app, access, integrationFor, call) {
+function install(app, access, integrationFor, call, liveDownloads) {
   const choices = new Map(), locks = new Set();
   app.post('/api/requests/torrents', access.requireSession, async (req,res) => {
     res.setHeader('Cache-Control','no-store');
@@ -79,7 +79,13 @@ function install(app, access, integrationFor, call) {
         locks.add(id); held=true;
       }
       const {jobs} = await queue(integration,call);
-      if (action==='queue') return res.json({ok:true,jobs:jobs.map(j=>j.public)});
+      if (action==='queue') {
+        const client = jobs.length && liveDownloads ? await liveDownloads.live() : null;
+        return res.json({ok:true,jobs:jobs.map(j=>{
+          const now = liveDownloads?.byHash(client,j.hash);
+          return now ? {...j.public,progress:Math.round(now.percent), ...now} : j.public;
+        })});
+      }
       const job=jobs.find(j=>j.public.id===id);
       if (!job) fail('This transfer has changed or finished. Refresh the queue.');
       const now=Date.now();

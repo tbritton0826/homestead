@@ -5591,6 +5591,9 @@ registerTVEpisodes(app, {
   }),
 });
 
+const liveDownloads = require("./src/server/live-downloads.cjs").createLiveDownloads(
+  getIntegrationConfigById, requestSearchAgainIntegration, requestSearchAgainArrFetch);
+
 async function reconcileSeerrRequest(req, row, mediaInfo = {}, requestStatus) {
   req.requestEvidence ||= prepareRequestEvidence(index => homesteadAccess.filterMediaIndex(req, index));
   const lookup = await req.requestEvidence;
@@ -5608,13 +5611,13 @@ async function reconcileSeerrRequest(req, row, mediaInfo = {}, requestStatus) {
     state.label = requestLifecycle.labels[state.status];
     state.message = "Provider reports available. Check the local folder and metadata match for this title.";
   }
-  return {
+  return liveDownloads.update({
     ...row,
     ...state,
     providerServiceId: mediaInfo.externalServiceId || mediaInfo.externalServiceId4k || row.providerServiceId || "",
     attemptedDownloadId: attemptedDownload.downloadId || attemptedDownload.id || "",
     attemptedRelease: attemptedDownload.title || attemptedDownload.sourceTitle || attemptedDownload.outputPath || attemptedDownload.path || "",
-  };
+  });
 }
 
 function buildSeerrSeasonStates(data = {}) {
@@ -5668,7 +5671,7 @@ function buildSeerrSeasonStates(data = {}) {
     .sort((a, b) => a.seasonNumber - b.seasonNumber);
 }
 
-require("./src/server/torrent-controls.cjs").install(app, homesteadAccess, requestSearchAgainIntegration, requestSearchAgainArrFetch);
+require("./src/server/torrent-controls.cjs").install(app, homesteadAccess, requestSearchAgainIntegration, requestSearchAgainArrFetch, liveDownloads);
 
 app.get("/api/requests/status", homesteadAccess.requireSession, async (req, res) => {
   const user = homesteadAccess.accessContext(req).user;
@@ -5742,7 +5745,7 @@ async function requestSearchAgainArrFetch(integration, route, options = {}) {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(route.startsWith("release?") ? 55000 : 15000),
+    signal: options.signal || AbortSignal.timeout(route.startsWith("release?") ? 55000 : 15000),
   });
   const text = await response.text().catch(() => "");
   const data = text ? JSON.parse(text) : {};
@@ -5847,6 +5850,18 @@ app.post("/api/requests/search-again", homesteadAccess.requireSession, async (re
   }
 });
 
+const managementRoots = library => library === "movies" ? getConfiguredMovieFolders() : getConfiguredTvFolders();
+require("./src/server/media-management.cjs").install(app,homesteadAccess,{
+  dir:dataDir, roots:managementRoots, scanning:()=>mediaScanRunning,
+  provider:requestSearchAgainIntegration, arr:requestSearchAgainArrFetch,
+  scan:(libraryId,titles)=>new Promise((resolve,reject)=>{
+    const commands=buildScanCommands({libraryId,folders:managementRoots(libraryId)});
+    const encoded=Buffer.from(JSON.stringify(titles)).toString("base64url");
+    if (encoded.length < 64000) commands[0].args.push("--watch-titles="+encoded,"--managed-change");
+    runScannerCommands(commands,error=>error ? reject(error) : resolve());
+  }),
+});
+
 const manageHistory = require("./src/server/request-history.cjs").guard({
   access: homesteadAccess, readRequests, reader: seerrReader, reconcile: reconcileSeerrRequest,
   save(data) {
@@ -5862,11 +5877,18 @@ app.get("/api/integrations/seerr/media/:mediaType/:tmdbId/status", homesteadAcce
   if (!homesteadAccess.canAccessLibrary(req, library)) return res.status(403).json({ ok: false, message: "Library access denied." });
   if (!/^\d+$/.test(req.params.tmdbId)) return res.status(400).json({ ok: false, message: "Invalid media ID." });
   try {
-    const data = await seerrReader.json(`${type}/${req.params.tmdbId}`, 5000);
+    const data = await seerrReader.json(`${type}/${req.params.tmdbId}`, 1800);
     const row = { library, tmdbId: req.params.tmdbId, title: data.title || data.name, year: String(data.releaseDate || data.firstAirDate || '').slice(0, 4) };
     const requests = data.mediaInfo?.requests || data.requests || [];
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ok: true, lifecycle: await reconcileSeerrRequest(req, row, data.mediaInfo || {}, requests[0]?.status), seasons: type === "tv" ? buildSeerrSeasonStates(data) : [] });
+    const lifecycle = await reconcileSeerrRequest(req, row, data.mediaInfo || {}, requests[0]?.status);
+    const downloads = data.mediaInfo?.downloadStatus || [];
+    const client = type === "tv" && downloads.length ? await liveDownloads.live() : null;
+    const transfers = type === "tv" ? downloads.map(entry => ({
+      title: entry.title || entry.sourceTitle, seasonNumber: entry.seasonNumber, downloadId: entry.downloadId,
+      percent: liveDownloads.byHash(client, entry.downloadId)?.percent ?? requestLifecycle.progressOf(entry)
+    })) : [];
+    res.json({ ok: true, lifecycle, transfers, seasons: type === "tv" ? buildSeerrSeasonStates(data) : [] });
   } catch (error) { res.status(502).json({ ok: false, message: error.message }); }
 });
 
@@ -6666,6 +6688,11 @@ app.get([
   "/manifest.json",
 ], sendHomesteadManifest);
 
+app.use("/media", (req,res,next) => {
+  try { if (decodeURIComponent(req.path).toLowerCase().includes(".homestead-bin")) return res.sendStatus(404); }
+  catch { return res.sendStatus(400); }
+  next();
+});
 app.use("/media", homesteadAccess.authorizeMedia);
 app.use("/media", async (req, res, next) => {
   if (!isHeicFilePath(req.path)) return next();
@@ -6814,6 +6841,11 @@ function hashSetupPassword(password = "") {
 
 function sanitizeSetupConfigForClient(config = {}) {
   const safeConfig = JSON.parse(JSON.stringify(config || {}));
+  if (safeConfig.integrationSettings?.deluge) {
+    const deluge = safeConfig.integrationSettings.deluge;
+    deluge.passwordConfigured = Boolean(deluge.password);
+    delete deluge.password;
+  }
   const adminAccount = { ...(safeConfig.adminAccount || {}) };
   const passwordConfigured = Boolean(
     adminAccount.passwordConfigured ||
@@ -6861,6 +6893,9 @@ function sanitizeSetupConfigForClient(config = {}) {
 
 function prepareSetupConfigForStorage(incomingConfig = {}) {
   const existingConfig = readSetupConfig();
+  const deluge = incomingConfig.integrationSettings?.deluge;
+  const priorClient = existingConfig.integrationSettings?.deluge;
+  if (deluge && !deluge.password && priorClient?.password && deluge.url === priorClient.url) deluge.password = priorClient.password;
   const configuredEnabledLibraries = incomingConfig.configuredEnabledLibraries && typeof incomingConfig.configuredEnabledLibraries === "object"
     ? incomingConfig.configuredEnabledLibraries
     : incomingConfig.enabledLibraries;
@@ -7530,13 +7565,15 @@ async function discoverIntegrationIcon(baseUrl) {
   return null;
 }
 
-app.post("/api/integrations/:id/settings", (req, res) => {
+app.post("/api/integrations/:id/settings", homesteadAccess.requireOwner, (req, res) => {
   try {
     const { id } = req.params;
     const settings = req.body || {};
 
     const config = readSetupConfig();
 
+    if (id === "deluge" && settings.url !== config.integrationSettings?.deluge?.url && !settings.password)
+      settings.password = "";
     const updatedConfig = {
       ...config,
 
