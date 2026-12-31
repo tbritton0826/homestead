@@ -9,7 +9,7 @@ const app = fs.readFileSync(path.join(root, "src", "App.jsx"), "utf8");
 const css = fs.readFileSync(path.join(root, "src", "App.css"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.6.8.75");
+assert.equal(pkg.version, "0.6.8.76");
 assert.match(app, /Poster size \(\{layoutMode === "tablet"/);
 assert.match(app, /max="3\.5"/);
 assert.match(css, /height:\s*720px;\s*min-height:\s*720px;\s*max-height:\s*720px/);
