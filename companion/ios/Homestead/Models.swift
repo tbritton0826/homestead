@@ -5,7 +5,7 @@ struct SessionResponse: Decodable {
     let authEnabled: Bool
     let user: SessionUser?
 }
-struct SessionUser: Decodable { let id: String }
+struct SessionUser: Decodable { let id: String; var role: String?; var readOnly: Bool? }
 struct BasicResponse: Decodable { let ok: Bool }
 struct RecipesResponse: Decodable { let ok: Bool; let recipes: [Recipe] }
 struct ServerFailure: Decodable { let message: String? }

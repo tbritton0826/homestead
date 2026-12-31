@@ -246,7 +246,7 @@ private struct HomeDashboard: View {
                 model.requestMediaRefresh()
                 NotificationCenter.default.post(name: Notification.Name("homesteadPhotosRefresh"), object: model.client)
             }
-            .navigationDestination(for: MediaItem.self) { MediaDetails(item: $0, client: model.client) }
+            .navigationDestination(for: MediaItem.self) { MediaDetails(managementModel: model, item: $0, client: model.client) }
         }
     }
 }
@@ -320,6 +320,9 @@ private struct MediaLibrary: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
                     CompactLibraryHeader(title: "Media", symbol: "play.rectangle") {
+                        if model.canManageVideos, let client = model.client, category == .movies || category == .tv {
+                            VideoManagerButton(model: model, client: client, library: category == .tv ? "tv" : "movies", compact: true)
+                        }
                         Picker("Media section", selection: $category) {
                             Text("All media").tag(nil as MediaCategory?)
                             ForEach(MediaCategory.allCases) { Text($0.title).tag(Optional($0)) }
@@ -335,7 +338,7 @@ private struct MediaLibrary: View {
                 model.requestMediaRefresh()
                 NotificationCenter.default.post(name: Notification.Name("homesteadPhotosRefresh"), object: model.client)
             }
-            .navigationDestination(for: MediaItem.self) { MediaDetails(item: $0, client: model.client) }
+            .navigationDestination(for: MediaItem.self) { MediaDetails(managementModel: model, item: $0, client: model.client) }
         }
     }
 }
@@ -431,6 +434,7 @@ struct MediaDetails: View {
     @Environment(\.bannerAccount) private var bannerAccount
     @Environment(\.homesteadAppearance) private var appearance
     @State private var style = DetailStyle()
+    var managementModel: CompanionModel? = nil
     private var feature: Bool { item.category == .movies || item.category == .tv }
     let item: MediaItem
     let client: HomesteadClient?
@@ -486,6 +490,10 @@ struct MediaDetails: View {
                     } label: { Label("Collections with this title", systemImage: "rectangle.stack").frame(minHeight: 44) }
                 }
                 if item.category == .books { BookDetailActions(title: item.title, files: item.files, client: client, bookID: item.id, artwork: item.poster) }
+                if feature, let model = managementModel, model.canManageVideos, let client {
+                    VideoManagerButton(model: model, client: client, library: item.category == .tv ? "tv" : "movies",
+                                       key: String(item.id.dropFirst(item.category.rawValue.count + 1)))
+                }
                 if item.category == .movies || item.category == .tv { MediaFeatureDetails(item: item, client: client, style: style) }
                 else if !item.overview.isEmpty { Text(item.overview).font(.body).foregroundStyle(.secondary) }
                 if !libraryFiles.isEmpty { Text("Library files").font(.headline) }
@@ -538,6 +546,9 @@ private struct CompanionSettings: View {
                     Toggle("Show poster metadata", isOn: $showPosterMetadata)
                 } header: { Text("Profile posters") } footer: { Text("Show compact size and age pills on Adult profile posters. Hidden fields remain private.") }
                 AdultPrivacySettings(privacy: model.adultPrivacy) { pinAction = $0 }
+                if model.canManageVideos, let client = model.client {
+                    VideoManagerButton(model: model, client: client, library: "movies", bin: true)
+                }
                 Section("Server") {
                     LabeledContent("Address", value: model.serverAddress)
                     if let client = model.client {

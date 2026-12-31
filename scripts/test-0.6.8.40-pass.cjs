@@ -10,7 +10,7 @@ const css = fs.readFileSync(path.join(root, "src", "App.css"), "utf8");
 const access = fs.readFileSync(path.join(root, "src", "server", "next-version.cjs"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.6.8.75");
+assert.equal(pkg.version, "0.6.8.76");
 
 assert.match(app, /"family-home": "familyArchive"/);
 assert.match(app, /familySettingForPage/);

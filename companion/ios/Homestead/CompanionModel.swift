@@ -15,6 +15,7 @@ final class CompanionModel {
     private(set) var refreshSummary: String?
     private var pendingReadRecovery = false
     private var activeUserID: String?
+    private(set) var canManageVideos = false
     private(set) var accountRevision = UUID()
     private(set) var busy = false
     private(set) var error: String?
@@ -109,6 +110,7 @@ final class CompanionModel {
         }
     }
     private func loadAppearance(_ session: SessionResponse) {
+        canManageVideos = (!session.authEnabled || session.user?.role == "owner") && session.user?.readOnly != true
         activeUserID = session.user?.id
         accountRevision = UUID()
         appearanceKey = nil

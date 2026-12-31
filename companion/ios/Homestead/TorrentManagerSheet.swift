@@ -86,7 +86,18 @@ struct TorrentManagerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .primaryAction) { Button("Refresh") { Task { await run("queue") } }.disabled(busy) }
             }
-            .task(id: library) { await run("queue") }
+             .task(id: library) {
+                await run("queue")
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    guard !busy, pending == nil, selected == nil else { continue }
+                    let query = TorrentAction(action: "queue", library: library, id: nil, choice: nil, confirmed: false)
+                    if let reply: TorrentReply = try? await client.request("api/requests/torrents", method: "POST", body: JSONEncoder().encode(query), timeout: 8),
+                       reply.ok, !Task.isCancelled, !busy, pending == nil, selected == nil {
+                        jobs = reply.jobs ?? []
+                    }
+                }
+            }
         }.interactiveDismissDisabled(busy)
     }
 

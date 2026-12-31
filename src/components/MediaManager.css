@@ -1,0 +1,11 @@
+.media-manager{width:min(780px,96vw);color-scheme:dark}
+.media-manager header{z-index:2}
+.media-manager label,.media-manager nav{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}
+.media-manager input[type=checkbox]{width:18px;height:18px;accent-color:#47b5ff}
+.media-manager input[type=search],.media-manager select{background:#182339;color:inherit;border:1px solid #ffffff38;border-radius:10px;padding:10px}
+.media-manager input[type=search]{width:100%}
+.media-manager .mm-actions{position:sticky;top:65px;background:#101724;padding:10px 0;z-index:1}
+.media-manager .mm-title{border-top:1px solid #ffffff20;padding:4px}
+.media-manager .mm-title>div{margin-left:26px}
+.media-manager .mm-title span,.media-manager .mm-title button{flex:1;text-align:left;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.media-manager ul{max-height:30vh;overflow:auto}

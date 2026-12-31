@@ -53,7 +53,7 @@ assert.equal(helpers.requestSearchAgainQueueNeedsExclusion({ status: "downloadin
 
 async function runRouteChecks() {
   const routeStart = server.indexOf("function requestSearchAgainIntegration");
-  const routeEnd = server.indexOf('app.get("/api/integrations/seerr/media/:mediaType/:tmdbId/status"', routeStart);
+  const routeEnd = server.indexOf('const managementRoots =', routeStart);
   assert(routeStart >= 0 && routeEnd > routeStart, "Search Again route block is missing.");
   let handler;
   let scenario = "failed-queue";

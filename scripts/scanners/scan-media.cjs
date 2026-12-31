@@ -439,6 +439,13 @@ function getThumbnailPath(fullPath) {
 }
 
 const knownVideos = new Map();
+const managedPath = path.join(dataRoot,"managed-video-history.json");
+const hiddenVideos = new Set();
+if (fs.existsSync(managedPath)) {
+  const history = JSON.parse(fs.readFileSync(managedPath,"utf8"));
+  for (const item of history.items) if (item.state === "hidden") hiddenVideos.add(item.src);
+}
+
 async function walkFiles(dir, checkVideo = false) {
   if (!exists(dir)) return [];
 
@@ -448,12 +455,12 @@ async function walkFiles(dir, checkVideo = false) {
     const fullPath = path.join(dir, entry.name);
 
     if (entry.isDirectory()) {
-      if (entry.name === "_thumbs") continue;
+      if (entry.name === "_thumbs" || entry.name === ".homestead-bin") continue;
       results.push(...await walkFiles(fullPath, checkVideo));
       continue;
     }
 
-    if (guard.blockedName(entry.name)) continue;
+    if (guard.blockedName(entry.name) || (checkVideo && hiddenVideos.has(fullPath))) continue;
     const libraryId = path.relative(mediaRoot, fullPath).split(path.sep)[0];
 
       let parsed = null;
@@ -1090,6 +1097,7 @@ const scannedEntity =
     ? await scanPhotoCollectionFolder(libraryId, entry.name, entityPath)
     : await scanEntityFolder(libraryId, entry.name, entityPath);
 
+if (["movies","tv"].includes(libraryId) && !scannedEntity.files.some(f=>f.type==="video")) continue;
 const mergeKey = normalizeLibraryItemKey(libraryId, entry.name);
 scannedEntity.id = entities[mergeKey]?.id || mergeKey;
 scannedEntity.folderName = entry.name;
@@ -1476,7 +1484,7 @@ async function scanSelectedLibraries() {
         if (!keys.has(id)) stamped[id] = item;
       }
     }
-    if (video && Object.keys(existingLibrary).length && !Object.keys(stamped).length && !allowEmpty) {
+    if (video && Object.keys(existingLibrary).length && !Object.keys(stamped).length && !allowEmpty && !(keys && process.argv.includes("--managed-change"))) {
       throw new Error('Empty scan. Previous index preserved. Check mounts and folder mappings. Use --allow-empty only to intentionally clear the library.');
     }
 

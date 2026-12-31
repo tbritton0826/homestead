@@ -111,6 +111,7 @@ async function reconcile(library, paths, source) {
           directories.add(current);
           watch(library, current);
           for (const entry of await fs.promises.readdir(current, { withFileTypes: true })) {
+            if (entry.name === ".homestead-bin") continue;
             if (entry.isDirectory() || suspicious(entry.name) || (!temporary(entry.name) && MEDIA_PATTERN.test(entry.name)))
               pending.push(path.join(current, entry.name));
           }

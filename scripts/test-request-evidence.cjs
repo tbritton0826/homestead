@@ -22,7 +22,7 @@ async function test() {
     const prepareRequestEvidence = createRequestEvidence(files, data=>{builds++;return data;},(m,l,i)=>m[l+":"+i.id]);
     const source = fs.readFileSync(path.resolve(__dirname,"../server.cjs"),"utf8");
     const handler = vm.runInNewContext(source.slice(source.indexOf("async function reconcileSeerrRequest"),source.indexOf("function buildSeerrSeasonStates"))+"\nreconcileSeerrRequest",{
-      requestLifecycle, prepareRequestEvidence, requestImportScanErrors:new Map(), tvScanRunning:false,
+      liveDownloads:{update:row=>row}, requestLifecycle, prepareRequestEvidence, requestImportScanErrors:new Map(), tvScanRunning:false,
       homesteadAccess:{filterMediaIndex:(req,index)=>req.denied?{libraries:{}}:index}
     });
     const poll = (req={})=>handler(req,{library:"tv",title:item.name,tmdbId:2026},{status:5},2);

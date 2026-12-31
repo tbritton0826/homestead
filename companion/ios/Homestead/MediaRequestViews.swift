@@ -24,13 +24,13 @@ struct MediaRequestControls: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(status.isEmpty ? "Checking request status…" : status.replacingOccurrences(of: "-", with: " ").capitalized)
                 .font(.headline)
-            if let value = lifecycle["progress"]?.text, let progress = Double(value), progress.isFinite {
+            if let value = (lifecycle["percent"] ?? lifecycle["progress"])?.text, let progress = Double(value), progress.isFinite {
                 ProgressView(value: max(0, min(100, progress)), total: 100)
                 Text("\(Int(max(0, min(100, progress))))%").font(.caption)
             }
             if let description = lifecycle["message"]?.text { Text(description).font(.subheadline) }
             if let eta = lifecycle["eta"]?.text { Text("ETA: " + eta).font(.caption).foregroundStyle(.secondary) }
-            if busy { HomesteadLoadingCard(message: "Working…") }
+            if busy && status.isEmpty { HomesteadLoadingCard(message: "Working…") }
             if let message { Text(message).font(.footnote) }
             if target.kind == "tv" && !attempted {
                 ForEach(seasons, id: \.self) { season in
@@ -53,7 +53,7 @@ struct MediaRequestControls: View {
         .task {
             await refresh()
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                do { try await Task.sleep(for: .seconds(target.seerr ? 2 : 30)) } catch { return }
                 await refresh()
             }
         }
@@ -138,7 +138,7 @@ struct RequestQueuePage: View {
                     VStack(alignment: .leading, spacing: 6) {
                         NativeSearchResultRow(hit: SearchPresentation.requestHit(row), client: client)
                         if let message = row["message"]?.text { Text(message).font(.footnote) }
-                        if let progress = row["progress"]?.text { Text("Progress: \(progress)%").font(.caption) }
+                        if let progress = (row["percent"] ?? row["progress"])?.text, let pct = Double(progress), pct.isFinite { Text("Progress: \(Int(min(100,max(0,pct.rounded()))))%").font(.caption) }
                     }
                 }
             }
@@ -153,7 +153,7 @@ struct RequestQueuePage: View {
                 rows = client.requestSnapshot
                 await refresh()
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(failures > 0 ? 60 : 30)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(failures > 0 ? 60 : 3)) } catch { return }
                     await refresh()
                 }
             }

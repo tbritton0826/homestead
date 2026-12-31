@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './TorrentManager.css';
 
@@ -16,6 +16,21 @@ export default function TorrentManager({ snapshot }) {
   const [choices,setChoices]=useState([]);
   const [message,setMessage]=useState('');
   const [pending,setPending]=useState(null);
+  useEffect(() => {
+    if (!snapshot?.canManageTorrents || busy || selected || pending) return;
+    let stopped=false, fetching=false;
+    const timer=setInterval(async()=>{
+      if (!dialog.current?.open || document.hidden || fetching) return;
+      fetching=true;
+      try {
+        const response=await fetch('/api/requests/torrents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({library,action:'queue'})});
+        const data=await response.json();
+        if (!stopped && data.ok) setJobs(data.jobs);
+      } catch { /* keep last good result */ }
+      finally { fetching=false; }
+    },2500);
+    return ()=>{stopped=true;clearInterval(timer)};
+  },[snapshot?.canManageTorrents,busy,selected,pending,library]);
   if (!snapshot?.canManageTorrents) return null;
 
   async function run(action,job,choice,source=library) {

@@ -50,6 +50,7 @@ import { createHomeMusicLookup, createIndexReader, createSharedIndexLoader } fro
 import useLibraryScrollReset from "./hooks/useLibraryScrollReset.js";
 import useDialogFocus from "./hooks/useDialogFocus.js";
 import "./PublicQa.css";
+import MediaManager, {openManager} from './components/MediaManager.jsx';
 import { chooseOwnedArtist, mergeRequestSnapshot, requestContentKey, readableEbooks } from "./utils/media-polish.js";
 import { resolvePhotoAlbumAppearance } from "./utils/photo-appearance.js";
 import { appearanceScope, appearanceScopeKey, getScopedAppearanceOverrides, withScopedAppearanceOverrides, explicitAppearanceChanges, normalizeLegacyAppearance, appearanceCacheKey, cacheAppearanceScope, clearAppearanceScopeCache, loadAppearanceCache, appearanceDialogVariables, createAppearanceSaveQueue } from "./utils/appearance-state.js";
@@ -9322,7 +9323,7 @@ function SeerrMediaDetail({ item, onBack, requests, setRequests, setSelectedTmdb
       finally { busy = false; }
     }
     refresh();
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(refresh, 2000);
     window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh);
     return () => { stopped = true; mounted.current = false; controller.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [mediaType, item.id]);
@@ -11077,6 +11078,7 @@ return (
               item={currentMovie}
               extraActions={[
                 { id: "fix-match", label: "Fix Match", onClick: () => setFixMatchOpen(true) },
+                ...(movieSessionUser?.role === "owner" ? [{id:"manage-video",label:"Manage media",onClick:()=>openManager("movies",currentMovie.id,false,onBack)}] : []),
                 ...(movieSessionUser?.role !== "child" ? [{ id: "request-upgrade", label: ["owner", "admin"].includes(movieSessionUser?.role) ? "Find a better version" : "Request an upgrade", onClick: requestMovieUpgrade }] : []),
                 { id: "metadata", label: "Metadata", onClick: () => setTab("metadata") },
                 { id: "refresh-metadata", label: "Refresh Metadata", onClick: () => window.dispatchEvent(new CustomEvent("homestead-media-refresh-requested", { detail: { library: "movies", item: currentMovie } })) },
@@ -11673,20 +11675,42 @@ const showProgressPercent = hasShowProgress
     )
   : 0;
 
+useEffect(() => {
+  if (!tvTmdbId || !(downloadProgressOpen || remoteDetails?.downloadStatus?.length || isRequested)) return;
+  let stopped = false, busy = false;
+  async function poll() {
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      const response = await fetch('/api/integrations/seerr/media/tv/'+encodeURIComponent(tvTmdbId)+'/status',{cache:'no-store'});
+      const data = await response.json();
+      if (!stopped && data.ok && Array.isArray(data.transfers))
+        setRemoteDetails(prev => prev ? {...prev,downloadStatus:data.transfers} : prev);
+    } catch { /* retain the last good snapshot */ }
+    finally { busy = false; }
+  }
+  const timer = setInterval(poll, 2500);
+  return () => { stopped=true; clearInterval(timer); };
+},[tvTmdbId,downloadProgressOpen,Boolean(remoteDetails?.downloadStatus?.length),isRequested]);
+
 const tvDownloadEntries = (() => {
   const raw = remoteDetails?.downloadStatus || remoteDetails?.item?.mediaInfo?.downloadStatus || [];
   return Array.isArray(raw) ? raw : raw ? [raw] : [];
 })();
 const tvDownloadSeasons = (() => {
   const groups = new Map();
+  const seenTransfers = new Set();
   tvDownloadEntries.forEach((entry, index) => {
     const label = String(entry.title || entry.name || entry.sourceTitle || "");
     const match = label.match(/S(\d{1,3})(?:E(\d{1,3}))?/i);
     const season = match ? Number(match[1]) : Number(entry.seasonNumber ?? entry.season ?? 0);
     const key = season ? `Season ${season}` : "Series queue";
+    const identity = entry.downloadId || label;
+    if (identity && seenTransfers.has(identity)) return;
+    if (identity) seenTransfers.add(identity);
     const percent = Number(entry.percent ?? entry.progress ?? entry.downloadProgress ?? 0);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ ...entry, label: label || `Queue item ${index + 1}`, episode: match?.[2] ? Number(match[2]) : null, percent: percent <= 1 ? percent * 100 : percent });
+    groups.get(key).push({ ...entry, label: label || `Queue item ${index + 1}`, episode: match?.[2] ? Number(match[2]) : null, percent: entry.percent == null && percent <= 1 ? percent * 100 : percent });
   });
   return Array.from(groups.entries()).map(([label, entries]) => ({ label, entries, percent: entries.reduce((sum, entry) => sum + entry.percent, 0) / Math.max(entries.length, 1) }));
 })();
@@ -12008,6 +12032,7 @@ return (
               item={displayShow}
               onSaved={(data) => { if (data.match) setMatchOverride(data.match); }}
               extraActions={[
+                ...(tvSessionUser?.role === "owner" ? [{id:"manage-video",label:"Manage media",onClick:()=>openManager("tv",show.id,false,onBack)}] : []),
                 ...(canManageTvMetadata ? [{ id: "fix-match", label: "Fix Match", onClick: () => setFixMatchOpen(true) }] : []),
                 ...(tvSessionUser?.role && tvSessionUser.role !== "child" ? [{ id: "request-upgrade", label: ["owner", "admin"].includes(tvSessionUser.role) ? "Find better episodes" : "Request an upgrade", onClick: requestTvUpgrade }] : []),
                 { id: "metadata", label: "Metadata", onClick: () => setMetadataOpen(true) },
@@ -29903,6 +29928,7 @@ function PluginHostPage({ plugin, command = null, onSectionChange, onAppearance,
 }
 
 function SettingsPage({ setupConfig, setSetupConfig, mediaIndex, youtubeIndex, stationConfig, setStationConfig, onPluginsChanged, onOpenPlugin, accountPreferences = {}, setAccountPreferences }) {
+  const [delugePassword,setDelugePassword]=useState("");
   const enabledLibraries = setupConfig?.enabledLibraries || {};
   const integrationsAvailable = setupConfig?.subscription?.features?.externalIntegrations === true;
 
@@ -30788,7 +30814,8 @@ async function testIntegrationConnection(id) {
 }
 
 async function saveIntegrationSettings(id, silent = false) {
-  const settings = getIntegrationSetting(id);
+  const settings = {...getIntegrationSetting(id)};
+  if(id === "deluge" && delugePassword && !silent) settings.password=delugePassword;
 
   try {
     const res = await fetch(`/api/integrations/${id}/settings`, {
@@ -30802,6 +30829,7 @@ async function saveIntegrationSettings(id, silent = false) {
     if (!res.ok) {
       throw new Error("Failed to save integration settings");
     }
+    if(id === "deluge" && !silent) setDelugePassword("");
 
 if (!silent) {
   alert(`${integrationDisplayNames[id] || titleFromId(id)} settings saved.`);
@@ -30974,7 +31002,7 @@ return (
 {settingsTab === "server" && (
   <div className="panel">
     <h3>Server</h3>
-
+    <button type="button" className="secondary-button" onClick={()=>openManager("movies",null,true)}>Recycle bin &amp; hidden files</button>
     <div className="metadata-grid">
       <div>
         <strong>Server Name</strong>
@@ -32317,6 +32345,15 @@ return (
       <span>xTeVe Server URL</span>
       <input type="text" value={getIntegrationSetting(selectedIntegrationId)?.url || ""} placeholder="http://xteve:34400" onChange={(e) => updateIntegrationSetting(selectedIntegrationId, "url", e.target.value)} />
     </label>
+  ) : selectedIntegrationId === "deluge" ? (
+    <>
+      <label className="settings-field">Deluge Web URL
+        <input value={getIntegrationSetting("deluge")?.url || ""} onChange={e=>updateIntegrationSetting("deluge","url",e.target.value)} />
+      </label>
+      <label className="settings-field">Deluge Web password for live progress
+        <input type="password" autoComplete="new-password" placeholder={getIntegrationSetting("deluge")?.passwordConfigured ? "Saved" : "Web password"} value={delugePassword} onChange={e=>setDelugePassword(e.target.value)} />
+      </label>
+    </>
   ) : selectedIntegrationId === "googlebooks" ? (
     <label className="settings-field">
       <span>Google Books API Key (optional)</span>
@@ -46654,7 +46691,7 @@ function HomesteadApp({ sessionUser, onLogout }) {
       } finally { busy = false; }
     }
     refreshRequests();
-    const timer = setInterval(refreshRequests, ['requests', 'downloads'].includes(activeLibrary) || selectedSeerrMedia || searchOpen || searchResultsPage ? 8000 : 30000);
+    const timer = setInterval(refreshRequests, ['requests', 'downloads'].includes(activeLibrary) || selectedSeerrMedia || searchOpen || searchResultsPage ? 2500 : 30000);
     window.addEventListener('focus', refreshRequests);
     window.addEventListener('homestead-request-updated', refreshRequests);
     document.addEventListener('visibilitychange', refreshRequests);
@@ -48961,6 +48998,14 @@ const floatingActions = {
     "--library-background-fit": pluginHostAppearance.backgroundFit || "cover",
   } : undefined}
 >
+{sessionUser.role === "owner" && !sessionUser.readOnly && <MediaManager refresh={async(clearHistory)=>{
+  if(clearHistory) {
+    const response=await fetch("/api/requests",{cache:"no-store"});
+    if(response.ok) setRequests(await response.json());
+  }
+  const index=await loadMediaIndex(true);
+  if(index)setMediaIndex(index);
+}}/>}
 {activeLibrary !== "more" && !hideLibraryHeader && (
   <div className="global-header app-ribbon-header">
     <div className={`library-header-card app-ribbon-card ${pageContext.library === activeLibrary && pageContext.hero?.type === "collection" && pageContext.hero?.render !== false ? "collection-app-hero" : ""}`}>
@@ -49018,6 +49063,11 @@ const floatingActions = {
       )}
 
       <div className="app-ribbon-actions" role="group" aria-label="Page actions">
+      {sessionUser.role === "owner" && !sessionUser.readOnly && <>
+
+        {["movies","tv"].includes(activeLibrary) &&
+          <button type="button" className="secondary-button" title="Manage media" onClick={()=>openManager(activeLibrary)}>Manage</button>}
+      </>}
       {activePlugin?.hostIntegration?.headerActions
         ?.filter((action) => {
           const actionSections = Array.isArray(action?.sections) ? action.sections : [];

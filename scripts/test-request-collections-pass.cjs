@@ -71,7 +71,7 @@ assert(trailers.buildTrailerSource(trailer).src.includes('/embed/Abc12345_-Z'));
 assert.equal(trailers.buildTrailerSource({ url: 'javascript:alert(1)' }), null);
 const detail = app.slice(app.indexOf('function SeerrMediaDetail('), app.indexOf('function normalizeMembershipSourceId('));
 assert(!detail.includes('Watchlist')); assert(!detail.includes('Collection support coming later'));
-assert(detail.includes('ratings.imdb')); assert(detail.includes('openCollection')); assert(detail.includes('setInterval(refresh, 5000)'));
+assert(detail.includes('ratings.imdb')); assert(detail.includes('openCollection')); assert(detail.includes('setInterval(refresh, 2000)'));
 assert(!detail.includes('setInterval(loadMediaDetails')); assert(detail.includes('fromSearch: true'));
 assert(source('MovieDetail').includes('watchlist')); assert(source('TVShowDetail').includes('watchlist'));
 
