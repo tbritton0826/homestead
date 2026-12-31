@@ -13,6 +13,9 @@ extension HomeLook {
 
 @MainActor @Observable
 final class HomeStudioState {
+    let movies: Bool
+    init(movies: Bool = false) { self.movies = movies }
+    private var scope: String { movies ? "movies" : "home" }
     var account = HomeDesign()
     var device = HomeDesign()
     var draft = HomeDesign()
@@ -41,14 +44,14 @@ final class HomeStudioState {
                   let value = try? JSONDecoder().decode(HomeDesign.self, from: data) else { return HomeDesign() }
             return value.over(HomeDesign())
         }
-        device = stored(".home.device")
-        account = stored(".home.account")
+        device = stored(".\(scope).device")
+        account = stored(".\(scope).account")
         guard let key, let client = model.client else { return }
         guard let reply: HomeStudioResponse = try? await client.request("api/appearance/config", timeout: 10),
               reply.ok, token == generation, model.client === client, model.appearanceKey == key, !Task.isCancelled else { return }
-        account = reply.design
+        account = movies ? reply.movieDesign : reply.design
         ready = true
-        UserDefaults.standard.set(try? JSONEncoder().encode(account), forKey: key + ".home.account")
+        UserDefaults.standard.set(try? JSONEncoder().encode(account), forKey: key + ".\(scope).account")
     }
 
     func begin(local: Bool) {
@@ -66,20 +69,20 @@ final class HomeStudioState {
         do {
             let data = try JSONEncoder().encode(draft)
             if local {
-                UserDefaults.standard.set(data, forKey: key + ".home.device")
+                UserDefaults.standard.set(data, forKey: key + ".\(scope).device")
                 device = draft
             } else {
                 guard ready, let client = model.client else { throw CancellationError() }
-                let body = try JSONEncoder().encode(HomeStudioSave(values: .init(homeStudio: draft)))
+                let body = try JSONEncoder().encode(HomeStudioSave(scopeId: "\(scope):studio", values: .init(homeStudio: draft)))
                 let reply: HomeStudioResponse = try await client.request("api/appearance/config", method: "PATCH", body: body)
                 guard token == generation, model.client === client, key == model.appearanceKey else { return }
                 guard reply.ok else { throw CancellationError() }
-                account = reply.design
-                UserDefaults.standard.set(try JSONEncoder().encode(account), forKey: key + ".home.account")
+                account = movies ? reply.movieDesign : reply.design
+                UserDefaults.standard.set(try JSONEncoder().encode(account), forKey: key + ".\(scope).account")
             }
             editing = false
         } catch {
-            if token == generation { self.error = "Couldn’t save Home settings. Your preview is still open. Please retry." }
+            if token == generation { self.error = "Couldn’t save appearance settings. Your preview is still open. Please retry." }
         }
     }
 }
@@ -227,13 +230,30 @@ struct HomeStudioSheet: View {
                 Section("Layout") {
                     slider("Poster width", \.tileSize, fallback: 140, range: 96...220)
                     slider("Spacing", \.spacing, fallback: 14, range: 6...32)
-                    toggle("Grid instead of scrolling rows", \.grid, fallback: false)
-                    toggle("Recently Added first", \.recentFirst, fallback: false)
+                    if studio.movies {
+                        Picker("View", selection: Binding(get: { studio.effective.layout ?? "grid" },
+                                                          set: { studio.draft.layout = $0 })) {
+                            Text("Grid").tag("grid")
+                            Text("List").tag("list")
+                            Text("Carousel").tag("carousel")
+                        }.pickerStyle(.segmented)
+                        if studio.draft.layout != nil { Button("Inherit view") { studio.draft.layout = nil } }
+                        slider("Title size", \.titleSize, fallback: 15, range: 12...24)
+                        toggle("Titles", \.showTitle)
+                        toggle("Release years", \.showYear)
+                        toggle("Descriptions", \.showOverview, fallback: false)
+                        Text("Choose a photo, theme music or trailer from Banner on each movie’s detail page.").font(.caption)
+                    } else {
+                        toggle("Grid instead of scrolling rows", \.grid, fallback: false)
+                        toggle("Recently Added first", \.recentFirst, fallback: false)
+                    }
                 }
-                Section("Sections") {
-                    toggle("Library counts", \.libraryStats)
-                    toggle("Continue", \.continueWatching)
-                    toggle("Recently Added", \.recentlyAdded)
+                if !studio.movies {
+                    Section("Sections") {
+                        toggle("Library counts", \.libraryStats)
+                        toggle("Continue", \.continueWatching)
+                        toggle("Recently Added", \.recentlyAdded)
+                    }
                 }
                 Button(studio.local ? "Reset device to account" : "Reset account to defaults") { studio.draft = HomeDesign() }
                 if let error = studio.error { Text(error).foregroundStyle(.red) }
@@ -337,10 +357,10 @@ final class HomeLoop {
     }
 }
 
-private final class HomeMovieView: UIView {
+final class HomeMovieView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
 }
-private struct HomeMovieLayer: UIViewRepresentable {
+struct HomeMovieLayer: UIViewRepresentable {
     let player: AVQueuePlayer
     func makeUIView(context: Context) -> HomeMovieView { HomeMovieView() }
     func updateUIView(_ view: HomeMovieView, context: Context) {

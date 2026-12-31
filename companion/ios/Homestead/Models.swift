@@ -89,6 +89,11 @@ struct HomeDesign: Codable, Equatable, Sendable {
     var look: HomeLook?
     var tileSize: Int?
     var spacing: Int?
+    var layout: String?
+    var showYear: Bool?
+    var showTitle: Bool?
+    var showOverview: Bool?
+    var titleSize: Int?
     var grid: Bool?
     var recentFirst: Bool?
     var continueWatching: Bool?
@@ -104,6 +109,11 @@ struct HomeDesign: Codable, Equatable, Sendable {
         if let look { result.look = look.theme == "Custom" ? look : .preset(look.theme) }
         if let tileSize { result.tileSize = min(220, max(96, tileSize)) }
         if let spacing { result.spacing = min(32, max(6, spacing)) }
+        if let layout, ["grid", "list", "carousel"].contains(layout) { result.layout = layout }
+        if let titleSize { result.titleSize = min(24, max(12, titleSize)) }
+        result.showYear = showYear ?? parent.showYear
+        result.showTitle = showTitle ?? parent.showTitle
+        result.showOverview = showOverview ?? parent.showOverview
         result.grid = grid ?? parent.grid
         result.recentFirst = recentFirst ?? parent.recentFirst
         result.continueWatching = continueWatching ?? parent.continueWatching
@@ -119,19 +129,21 @@ struct HomeStudioResponse: Decodable {
     struct Configuration: Decodable {
         struct Pages: Decodable {
             struct Page: Decodable { let homeStudio: HomeDesign? }
-            enum CodingKeys: String, CodingKey { case home = "home:studio" }
+            enum CodingKeys: String, CodingKey { case home = "home:studio", movies = "movies:studio" }
+            let movies: Page?
             let home: Page?
         }
         let pages: Pages?
     }
     let ok: Bool
     let config: Configuration
+    var movieDesign: HomeDesign { (config.pages?.movies?.homeStudio ?? HomeDesign()).over(HomeDesign()) }
     var design: HomeDesign { (config.pages?.home?.homeStudio ?? HomeDesign()).over(HomeDesign()) }
 }
 struct HomeStudioSave: Encodable {
     struct Values: Encodable { let homeStudio: HomeDesign }
     let bucket = "pages"
-    let scopeId = "home:studio"
+    var scopeId = "home:studio"
     let replace = true
     let values: Values
 }

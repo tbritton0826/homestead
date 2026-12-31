@@ -45,7 +45,7 @@ test('Photo path uses bounded bulk downloads and original picker encoding', () =
 test('Media library loading uses one root overlay and package includes executable reliability tests', () => {
   const tabs = source('CompanionTabs.swift');
   assert.equal((tabs.match(/MediaLoadingCard\(\)/g) || []).length, 1);
-  const inlineStatus = tabs.split('private struct MediaLoadStatus: View')[1].split('private struct MediaLoadingCard')[0];
+  const inlineStatus = tabs.split('struct MediaLoadStatus: View')[1].split('private struct MediaLoadingCard')[0];
   assert.doesNotMatch(inlineStatus, /ProgressView/);
   const manifest = fs.readFileSync(path.join(root, 'Package.swift'), 'utf8');
   for (const file of ['ConnectionModels.swift', 'ImageRequestPool.swift', 'NativeImageDecoder.swift']) {

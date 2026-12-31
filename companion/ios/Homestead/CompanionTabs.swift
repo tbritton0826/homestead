@@ -257,38 +257,44 @@ private struct MediaLibrary: View {
     }
     var body: some View {
         NavigationStack {
-            ScrollView { VStack(alignment: .leading, spacing: 16) {
-                MediaLoadStatus(model: model)
-                if category == .photos, let client = model.client {
-                    NativePhotosLibrary(client: client)
-                } else if let category, category == .music || category == .youtube, let client = model.client {
-                    NativeMediaLibraryTabs(client: client, category: category)
+            Group {
+                if category == .movies {
+                    MovieBrowser(model: model, items: filtered, limit: $limit)
                 } else {
-                    NavigationLink {
-                        SharedCollectionsView(client: model.client)
-                    } label: {
-                        HStack {
-                            Label("Shared Collections", systemImage: "rectangle.stack")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption)
-                        }.padding(14).homesteadPanel(radius: 16)
-                    }.buttonStyle(.plain)
-                    Text("\(filtered.count) items").font(.subheadline).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 10)], alignment: .leading, spacing: 16) {
-                        ForEach(Array(filtered.prefix(limit))) { item in
-                            NavigationLink(value: item) { MediaPoster(item: item, client: model.client) }
-                                .buttonStyle(.plain)
+                    ScrollView { VStack(alignment: .leading, spacing: 16) {
+                        MediaLoadStatus(model: model)
+                        if category == .photos, let client = model.client {
+                            NativePhotosLibrary(client: client)
+                        } else if let category, category == .music || category == .youtube, let client = model.client {
+                            NativeMediaLibraryTabs(client: client, category: category)
+                        } else {
+                            NavigationLink {
+                                SharedCollectionsView(client: model.client)
+                            } label: {
+                                HStack {
+                                    Label("Shared Collections", systemImage: "rectangle.stack")
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption)
+                                }.padding(14).homesteadPanel(radius: 16)
+                            }.buttonStyle(.plain)
+                            Text("\(filtered.count) items").font(.subheadline).foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 10)], alignment: .leading, spacing: 16) {
+                                ForEach(Array(filtered.prefix(limit))) { item in
+                                    NavigationLink(value: item) { MediaPoster(item: item, client: model.client) }
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                                if filtered.count > limit {
+                                    Button("Show more") { limit += 100 }.frame(minHeight: 44)
+                                }
+                                if filtered.isEmpty && model.mediaLoaded && model.mediaError == nil {
+                                    ContentUnavailableView("No matching media", systemImage: "magnifyingglass",
+                                        description: Text("Try another library."))
+                                }
                         }
-                    }
-                        if filtered.count > limit {
-                            Button("Show more") { limit += 100 }.frame(minHeight: 44)
-                        }
-                        if filtered.isEmpty && model.mediaLoaded && model.mediaError == nil {
-                            ContentUnavailableView("No matching media", systemImage: "magnifyingglass",
-                                description: Text("Try another library."))
-                        }
+                    }.padding().frame(maxWidth: 1100).frame(maxWidth: .infinity) }
                 }
-            }.padding().frame(maxWidth: 1100).frame(maxWidth: .infinity) }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
@@ -312,7 +318,7 @@ private struct MediaLibrary: View {
     }
 }
 
-private struct MediaLoadStatus: View {
+struct MediaLoadStatus: View {
     @Bindable var model: CompanionModel
     var body: some View {
         if let error = model.mediaError {
@@ -356,6 +362,7 @@ struct PosterTile: View {
     let symbol: String
     let client: HomesteadClient?
     var overlayMetadata: [ProfileMetadataItem] = []
+    var artworkOnly = false
     @State private var artwork: UIImage?
     @State private var attempt = 0
     var body: some View {
@@ -375,7 +382,7 @@ struct PosterTile: View {
                 .overlay { RoundedRectangle(cornerRadius: 14).stroke(appearance.color.opacity(0.25), lineWidth: 1) }
                 .accessibilityHidden(true)
                 .overlay(alignment: .bottomLeading) { PosterMetadataOverlay(metadata: overlayMetadata) }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+            if !artworkOnly { Text(title).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true) }
                 .foregroundStyle(.primary)
             if !subtitle.isEmpty { Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -397,6 +404,7 @@ struct PosterTile: View {
 }
 
 struct MediaDetails: View {
+    @Environment(\.bannerAccount) private var bannerAccount
     @Environment(\.homesteadAppearance) private var appearance
     let item: MediaItem
     let client: HomesteadClient?
@@ -410,7 +418,10 @@ struct MediaDetails: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if let banner {
+                if item.category == .movies || item.category == .tv, let bannerAccount {
+                    let key = "\(bannerAccount).banner.\(item.category.rawValue).\(item.id)"
+                    TitleBanner(item: item, client: client, photo: banner, poster: poster, key: key).id(key)
+                } else if let banner {
                     GeometryReader { geometry in
                         Image(uiImage: banner).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()

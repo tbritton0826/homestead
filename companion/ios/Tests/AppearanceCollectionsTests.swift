@@ -5,6 +5,21 @@ final class AppearanceCollectionsTests: XCTestCase {
     private func value(_ json: String) throws -> IndexValue {
         try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8))
     }
+    func testMovieStudioScope() throws {
+        let moviesJSON = ##"{"ok":true,"config":{"pages":{"movies:studio":{"homeStudio":{"layout":"list","showTitle":false,"showOverview":true,"showYear":true,"titleSize":17,"spacing":16}}}}}"##
+        let response = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(moviesJSON.utf8))
+        XCTAssertNil(response.design.layout)
+        let device = HomeDesign(layout: "carousel", showYear: false, titleSize: 42)
+        let settings = device.over(response.movieDesign)
+        XCTAssertEqual(settings.layout, "carousel")
+        XCTAssertEqual(settings.showYear, false)
+        XCTAssertEqual(settings.showTitle, false)
+        XCTAssertEqual(settings.titleSize, 24)
+        let patch = HomeStudioSave(scopeId: "movies:studio", values: .init(homeStudio: settings))
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(patch)) as? [String: Any]
+        XCTAssertEqual(json?["scopeId"] as? String, "movies:studio")
+    }
+
     func testHomeStudioAccountAndDeviceLayers() throws {
         let input = ##"{"ok":true,"config":{"pages":{"movies":{},"home:studio":{"homeStudio":{"look":{"theme":"Aurora","base":"#061227","panel":"#101c34","ink":"#efffff","accent":"#68efd3","opacity":72},"grid":true,"tileSize":178,"relatedItems":false,"music":"music:album/song.mp3"}}}}}"##
         let account = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(input.utf8)).design

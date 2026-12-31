@@ -38,3 +38,13 @@ test('background media comes only from currently indexed files, excluding ambigu
   delete libraries.movies;
   assert.ok(!homeMedia(libraries).some(x=>x.kind==='video'));
 });
+
+test('Movies and iOS share caption settings, with bounded per-device overrides',async()=>{
+  const {cleanHome}=await studio;
+  const swift=fs.readFileSync('companion/ios/Tests/AppearanceCollectionsTests.swift','utf8');
+  const input=JSON.parse(swift.match(/let moviesJSON = ##"(.*)"##/)[1]).config.pages['movies:studio'].homeStudio;
+  assert.deepEqual(cleanHome(input),input);
+  const device=cleanHome({layout:'carousel',showYear:false,titleSize:42});
+  assert.deepEqual({...input,...device},{...input,layout:'carousel',showYear:false,titleSize:24});
+  assert.deepEqual(cleanHome({layout:'unsupported',showTitle:'yes'}),{});
+});

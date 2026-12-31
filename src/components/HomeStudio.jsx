@@ -8,9 +8,9 @@ function stored(key) {
   try { return cleanHome(JSON.parse(localStorage.getItem(key))); } catch { return {}; }
 }
 
-export function useHomeStudio({account, deviceKey, ready, onSave, libraries}) {
+export function useHomeStudio({account, deviceKey, ready, onSave, libraries, movies=false}) {
   const [device,setDevice] = useState(() => stored(deviceKey));
-  const [legacy] = useState(() => stored('homesteadDashboardWidgetPreferences'));
+  const [legacy] = useState(() => movies ? {} : stored('homesteadDashboardWidgetPreferences'));
   const [edit,setEdit] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -58,7 +58,7 @@ export function useHomeStudio({account, deviceKey, ready, onSave, libraries}) {
     const dirty = JSON.stringify(draft)!==JSON.stringify(local ? device : shared);
     return createPortal(<div className="home-appearance-overlay" role="dialog" aria-modal="true" aria-label="Appearance Studio" onClick={close}>
       <section className="hs-editor" onClick={event=>event.stopPropagation()}>
-        <header><div><small>HOME DASHBOARD</small><h2>Appearance Studio</h2></div><button type="button" onClick={close} disabled={busy} aria-label="Cancel preview">×</button></header>
+        <header><div><small>{movies?'MOVIES':'HOME DASHBOARD'}</small><h2>Appearance Studio</h2></div><button type="button" onClick={close} disabled={busy} aria-label="Cancel preview">×</button></header>
         <div className="hs-scroll"><fieldset disabled={busy}>
           <div className="hs-scope">{['This device','My account'].map((name,i)=><button type="button" key={name} aria-pressed={local===(i===0)} disabled={i===1&&!ready}
             onClick={()=>{if(local!==(i===0) && (!dirty || window.confirm('Discard unsaved preview changes?'))) open(i===0);}}>{name}</button>)}</div>
@@ -74,9 +74,18 @@ export function useHomeStudio({account, deviceKey, ready, onSave, libraries}) {
           {['backdrop','music'].map(key=><MediaChoice key={key} music={key==='music'} files={files}
             selected={value[key]} onSelect={file=>change(key,file)} inherit={inherit(key)}/>)}
           <div className="hs-label">Layout</div>
+          {movies && <>
+            <div className="hs-label">View {inherit('layout')}</div>
+            <div className="hs-scope">{['grid','list','carousel'].map(id=>
+              <button type="button" key={id} aria-pressed={(value.layout||'grid')===id} onClick={()=>change('layout',id)}>{id[0].toUpperCase()+id.slice(1)}</button>)}</div>
+            {range('titleSize','Title size',12,24,value.titleSize||15)}
+            {[['showTitle','Titles'],['showYear','Release years'],['showOverview','Descriptions']].map(([id,label])=>
+              <div className="hs-line" key={id}><label><input type="checkbox" checked={value[id]??(id!=='showOverview')} onChange={e=>change(id,e.target.checked)}/>{label}</label>{inherit(id)}</div>)}
+            <p>Use Banner on a title’s detail page to choose its photo, theme music or trailer.</p>
+          </>}
           {range('tileSize','Poster width',96,220,value.tileSize||128)}
           {range('spacing','Spacing',6,32,value.spacing||16)}
-          {[{id:'grid',label:'Grid instead of scrolling rows'},{id:'recentFirst',label:'Recently Added before Continue'},...widgets].map(({id,label},i)=>
+          {!movies && [{id:'grid',label:'Grid instead of scrolling rows'},{id:'recentFirst',label:'Recently Added before Continue'},...widgets].map(({id,label},i)=>
             <div key={id}>{i===2&&<div className="hs-label">Sections</div>}<div className="hs-line"><label><input type="checkbox" checked={i<2?!!value[id]:value[id]!==false} onChange={e=>change(id,e.target.checked)}/>{label}</label>{inherit(id)}</div></div>)}
           <button className="hs-link" type="button" onClick={()=>setEdit({local,draft:{}})}>{local?'Reset device to account':'Reset account to defaults'}</button>
         </fieldset></div>
@@ -136,7 +145,7 @@ function HomeMediaLayer({background,audio,editing}) {
     {background?.kind==='video' && <video className="hs-wall" aria-hidden="true" ref={video} muted loop playsInline src={background.url} onError={fail}/>}
     {(audio || background?.kind==='video' || failure) && <div className="hs-controls">
       {background?.kind==='video' && <button className="secondary-button" type="button" onClick={()=>setPaused(!paused)}>{paused?'Resume':'Pause'} background</button>}
-      {audio && <audio aria-label="Home music" ref={music} controls loop preload="none" src={audio.url} onError={fail}/>}
+      {audio && <audio aria-label="Background music" ref={music} controls loop preload="none" src={audio.url} onError={fail}/>}
       {failure && <small role="status">{failure}</small>}
     </div>}
   </>;

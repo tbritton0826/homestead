@@ -1,3 +1,4 @@
+import TitleBanner from "./components/TitleBanner";
 import ProfileExport from "./components/ProfileExport.jsx";
 import FamilyPlanner from "./components/FamilyPlanner.jsx";
 import { collectionDraftId } from "./utils/collection-draft.js";
@@ -10879,26 +10880,9 @@ return (
       </div>, document.body
     )}
     <div className="tv-show-hero">
-       {currentMovie.trailer && !playingMovie ? (
-  <video
-    className="tv-show-hero-bg"
-    src={currentMovie.trailer}
-    autoPlay
-
-    loop
-    playsInline
-  />
-) : (
-  <img
-    className="tv-show-hero-bg"
-    src={
-      currentMovie.banner ||
-      currentMovie.poster ||
-      "/placeholder-banner.jpg"
-    }
-    alt=""
-  />
-)}
+       <TitleBanner kind="movie" item={currentMovie} user={movieSessionUser?.id}
+          busy={Boolean(playingMovie || activeOnlineExtra)} art={currentMovie.banner || currentMovie.poster}
+          defaultTrailer={currentMovie.trailer} />
 <div className="global-nav-buttons">
   <button className="secondary-button" type="button" onClick={onBack}>
     ← Back
@@ -11871,19 +11855,9 @@ return (
       "--tv-detail-background-position": tvLibraryAppearance?.backgroundPosition || "center",
     }}>
       <div className="tv-show-hero">
-        {displayShow.trailer && !tvLibraryAppearance?.backgroundImage && !playingEpisode ? (
-  <video
-    className="tv-show-hero-bg"
-    src={displayShow.trailer}
-    autoPlay
-    muted
-    loop
-    playsInline
-  />
-) : (
-  <img className="tv-show-hero-bg" src={tvDetailBackground} alt="" />
-)}
-
+        <TitleBanner kind="tv" item={displayShow} user={tvSessionUser?.id}
+          busy={Boolean(playingEpisode || activeOnlineExtra)} art={tvDetailBackground}
+          defaultTrailer={!tvLibraryAppearance?.backgroundImage && displayShow.trailer} />
 <div className="global-nav-buttons">
   <button className="secondary-button" type="button" onClick={onBack}>
     ← Back
@@ -12473,6 +12447,7 @@ function WatchlistPage({
       metadataMatch,
       poster,
       banner,
+      theme: item.theme || item.themeMusic || item.metadata?.theme,
       trailer:
         item.trailer ||
         item.files?.find((file) => String(file?.name || "").toLowerCase().includes("trailer"))?.path ||
@@ -12545,6 +12520,7 @@ function WatchlistPage({
           (item.banner ? getLocalApiFileUrl(item.banner) : "") ||
           (item.backdropPath ? getTmdbImageUrl(item.backdropPath, "original") : "") ||
           "/placeholder-banner.jpg",
+        theme: item.theme || item.themeMusic || item.metadata?.theme,
         trailer:
           item.trailer ||
           item.files?.find((file) => String(file?.name || "").toLowerCase().includes("trailer"))?.path ||
@@ -13766,9 +13742,10 @@ function useCustomMediaCollections(active = true) {
   return { customCollections, customCollectionsLoading, customCollectionsError, refreshCustomCollections, saveCustomCollection, deleteCustomCollection };
 }
 
-function MovieCaption({ movie }) {
+function MovieCaption({ movie, design = {} }) {
   const { title, year } = movieCaption(movie);
-  return <><h3>{title}</h3>{year && <small className="movie-release-year">{year}</small>}</>;
+  return <>{design.showTitle !== false && <h3>{title}</h3>}{design.showYear !== false && year && <small className="movie-release-year">{year}</small>}
+    {design.showOverview && movie.description && <span className="ms-summary">{movie.description}</span>}</>;
 }
 
 function CustomCollectionEditor({ collection = null, movies = [], shows = [], books = [], enabledLibraries = {}, onSave, onCancel, onDelete }) {
@@ -15897,7 +15874,10 @@ function SharedCollectionDetail({ collection, ownershipItems = [], sortMode, set
   );
 }
 
-export function MoviesPage({ mediaIndex, setActiveLibrary, query, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, movieLibraryAppearance, onOpenMovieAppearance }) {
+export function MoviesPage({ studioOptions = {}, mediaIndex, setActiveLibrary, query, watchlist, setWatchlist, requests, setRequests, dashboardOpen, setDashboardOpen, setupConfig, metadataMatchesVersion, setRequestedMediaToolPage, movieLibraryAppearance, onOpenMovieAppearance }) {
+  const studio = useHomeStudio({...studioOptions, movies:true, libraries:mediaIndex?.libraries});
+  const design = studio.value;
+
 const metadataMatchIndex = useMemo(
   () => loadHomesteadMetadataMatches(),
   [metadataMatchesVersion]
@@ -15926,6 +15906,7 @@ const movies = useMemo(() => Object.values(mediaIndex?.libraries?.movies || {}).
         ? `/api/file?path=${encodeURIComponent(item.poster)}`
         : "/placeholder-banner.jpg"),
 
+    theme: item.theme || item.themeMusic || item.metadata?.theme,
     trailer:
       item.trailer ||
       item.files?.find((file) =>
@@ -16280,7 +16261,11 @@ useEffect(() => {
   }
 
   return (
-    <div className="tv-page">
+    <div className="tv-page movie-studio" {...studio.props}
+      data-view={design.layout} data-width={design.tileSize} data-spacing={design.spacing}
+      data-font={design.titleSize} style={{...studio.props.style,'--ms-font':design.titleSize && design.titleSize+'px'}}>
+      {studio.panel([])}
+      {studio.media}
       {customCollectionEditor && <CustomCollectionEditor enabledLibraries={setupConfig?.enabledLibraries} collection={customCollectionEditor} movies={movies} shows={showsForCollections} books={booksForCollections} onCancel={() => setCustomCollectionEditor(null)} onSave={async (draft) => { const saved = await saveCustomCollection(draft); setCustomCollectionEditor(null); setMovieView("collections"); setSelectedSharedCollectionId(String(saved.id)); }} onDelete={async (collection) => { if (!window.confirm(`Delete ${collection.name}?`)) return; await deleteCustomCollection(collection.id); setCustomCollectionEditor(null); setSelectedSharedCollectionId(""); }} />}
       <MediaSectionTabs
   activeLibrary="movies"
@@ -16303,6 +16288,7 @@ useEffect(() => {
       <nav className="library-view-tabs" aria-label="Movie views">
         <button type="button" aria-current={movieView === "all" ? "page" : undefined} onClick={() => setMovieView("all")}>All Movies <span>{movies.length}</span></button>
         <button type="button" aria-current={movieView === "collections" ? "page" : undefined} onClick={() => setMovieView("collections")}>Collections <span>{collectionCountLabel}</span></button>
+        <button type="button" onClick={()=>studio.open()}>Appearance Studio</button>
         <SmartCollectionSuggestions model={suggestions} destinations={customCollections} onEdit={setCustomCollectionEditor} />
       </nav>
       <div className="movie-library-browser">
@@ -16346,6 +16332,7 @@ useEffect(() => {
 <button
     key={movie.id}
     className="tv-card simple-tv-card"
+    aria-label={movie.title}
     data-alpha-library="movies"
     data-alpha-letter={getAlphabetBucket(movie.title)}
     onClick={() => setSelectedMovie(movie)}
@@ -16353,7 +16340,7 @@ useEffect(() => {
     <LibraryPoster src={movie.poster} />
 
     <div className="tv-card-overlay">
-      <MovieCaption movie={movie} />
+      <MovieCaption movie={movie} design={design} />
       {!movie.files.some(file => file.type === "video") && <small className="media-availability-label">{movie.files.some(file => /\.(?:iso|img)$/i.test(file.name || file.path || "")) ? "Disc image · playback unsupported" : movie.files.length ? "No supported video" : "No media found"}</small>}
     </div>
   </button>
@@ -27678,6 +27665,7 @@ function buildRecentWatchlistItems(mediaIndex, watchlist) {
             : item.poster
             ? `/api/file?path=${encodeURIComponent(item.poster)}`
             : "/placeholder-banner.jpg",
+          theme: item.theme || item.themeMusic || item.metadata?.theme,
           trailer:
             item.trailer ||
             item.files?.find((file) =>
@@ -27720,6 +27708,7 @@ function buildRecentWatchlistItems(mediaIndex, watchlist) {
             : item.poster
             ? `/api/file?path=${encodeURIComponent(item.poster)}`
             : "/placeholder-banner.jpg",
+          theme: item.theme || item.themeMusic || item.metadata?.theme,
           trailer:
             item.trailer ||
             item.files?.find((file) =>
@@ -40817,6 +40806,7 @@ function MediaPage({ mediaIndex, metadataMatchesVersion, youtubeIndex, setActive
         ? `/api/file?path=${encodeURIComponent(item.poster)}`
         : "/placeholder-banner.jpg"),
 
+    theme: item.theme || item.themeMusic || item.metadata?.theme,
     trailer:
       item.trailer ||
       item.files?.find((file) => file.name.toLowerCase().includes("trailer"))
@@ -40856,6 +40846,7 @@ const showItems = useMemo(() => tv.map((item) => ({
       : item.poster
       ? `/api/file?path=${encodeURIComponent(item.poster)}`
       : "/placeholder-banner.jpg",
+    theme: item.theme || item.themeMusic || item.metadata?.theme,
     trailer:
       item.trailer ||
       item.files?.find((file) => file.name.toLowerCase().includes("trailer"))
@@ -49283,7 +49274,12 @@ const floatingActions = {
     ) : activeLibrary === "adultTV" ? (
       <LiveTVPage setActiveLibrary={setActiveLibrary} setNavBackAction={setNavBackAction} setupConfig={setupConfig} mode="adult" setHideSidebar={setHideSidebar}/>
     ) : activeLibrary === "movies" ? ( 
-      <MoviesPage mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} query={query} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setupConfig={setupConfig} metadataMatchesVersion={metadataMatchesVersion} setRequestedMediaToolPage={setRequestedMediaToolPage} movieLibraryAppearance={mediaLibraryAppearance} onOpenMovieAppearance={() => { setMediaAppearanceInitialTab("detail"); setMediaAppearanceOpen(true); }}/>
+      <MoviesPage key={appearanceUserId} studioOptions={{
+        account: userAppearanceConfig.pages?.["movies:studio"]?.homeStudio,
+        deviceKey: JSON.stringify(["homestead-movies", appearanceUserId, appearanceDeviceId]),
+        ready: userAppearanceReady,
+        onSave: homeStudio => persistAppearanceScope({bucket:"pages",scopeId:"movies:studio"}, {homeStudio}),
+      }} mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} query={query} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setupConfig={setupConfig} metadataMatchesVersion={metadataMatchesVersion} setRequestedMediaToolPage={setRequestedMediaToolPage} movieLibraryAppearance={mediaLibraryAppearance} onOpenMovieAppearance={() => { setMediaAppearanceInitialTab("detail"); setMediaAppearanceOpen(true); }}/>
     ) : activeLibrary === "tv" ? (
       <TVShowsPage mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} watchlist={watchlist} setWatchlist={setWatchlist} requests={requests} setRequests={setRequests} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} tvLibraryAppearance={mediaLibraryAppearance} onOpenTvAppearance={() => { setMediaAppearanceScope(activeAppearancePageScope.startsWith("tv:") ? "page" : "library"); setMediaAppearanceInitialTab("detail"); setMediaAppearanceOpen(true); }}/>
     ) : activeLibrary === "youtube" ? (

@@ -5,7 +5,7 @@ export const homePresets = {
   Aurora: ['#061227','#101c34','#efffff','#68efd3',72],
 };
 export const homeScope = {bucket:'pages',scopeId:'home:studio'};
-export const homeSwitches = ['libraryStats','recentActivity','continueWatching','recentlyAdded','relatedItems','grid','recentFirst'];
+export const homeSwitches = ['libraryStats','recentActivity','continueWatching','recentlyAdded','relatedItems','grid','recentFirst','showTitle','showYear','showOverview'];
 export function homeLook(name) {
   const [base,panel,ink,accent,opacity] = homePresets[name] || homePresets.Default;
   return {theme:name,base,panel,ink,accent,opacity};
@@ -14,7 +14,8 @@ export function cleanHome(value) {
   const result = {};
   if (!value || typeof value !== 'object') return result;
   for (const key of homeSwitches) if (typeof value[key] === 'boolean') result[key] = value[key];
-  for (const [key,min,max] of [['tileSize',96,220],['spacing',6,32]]) {
+  if (['grid','list','carousel'].includes(value.layout)) result.layout=value.layout;
+  for (const [key,min,max] of [['titleSize',12,24],['tileSize',96,220],['spacing',6,32]]) {
     if (Number.isFinite(value[key])) result[key] = Math.min(max,Math.max(min,Math.round(value[key])));
   }
   for (const key of ['backdrop','music']) {

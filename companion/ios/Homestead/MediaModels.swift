@@ -51,6 +51,8 @@ struct MediaItem: Identifiable, Hashable, Sendable {
     var bookWorkID: String? = nil
     var detail = MediaDetailSnapshot()
     var folderRoot: String? = nil
+    var themePath: String? = nil
+    var trailerPath: String? = nil
 }
 
 // Index libraries may be keyed objects or arrays. Ignore unknown libraries and
@@ -123,7 +125,7 @@ struct MediaIndex: Decodable, Sendable {
                 let poster: String? = override ?? ProfilePresentation.artwork(row, key: "poster") ?? match?["poster"]?.text
                 let countText: String? = row["counts"]?["total"]?.text
                 let fileCount: Int? = countText.flatMap { Int($0) }
-                let item = MediaItem(id: id, title: title, category: category,
+                var item = MediaItem(id: id, title: title, category: category,
                     year: year, overview: overview, poster: poster,
                     addedAt: date, fileCount: fileCount, files: PlaybackCatalog.files(row, includeBooks: category == .books),
                     banner: match?["artworkOverrides"]?["banner"]?.text ?? ProfilePresentation.artwork(row, key: "banner") ?? match?["backdrop"]?.text,
@@ -131,6 +133,10 @@ struct MediaIndex: Decodable, Sendable {
                     identities: [key] + ["id", "localId", "path", "sourcePath"].compactMap { row[$0]?.text },
                     bookWorkID: category == .books ? BookWorkCatalog.identity(row: row, match: match, key: key, links: editionLinks) : nil,
                     detail: MediaDetailCatalog.snapshot(row: row, match: match, category: category, files: PlaybackCatalog.files(row)))
+                if category == .movies || category == .tv {
+                    item.themePath = row["theme"]?.text ?? row["themeMusic"]?.text ?? metadata?["theme"]?.text
+                    item.trailerPath = row["trailer"]?.text
+                }
                 result.append(item)
             }
         }
