@@ -15,6 +15,46 @@ struct NativeSearchPage: View {
     var ownedItems: [MediaItem] = []
     @State private var search = NativeSearchModel()
     @State private var query = ""
+    private enum Shortcut: Hashable { case watchlist, requests }
+    @State private var selectedShortcut: Shortcut?
+    @ViewBuilder private var shortcuts: some View {
+        if let client {
+            HStack(spacing: 12) {
+                Button { selectedShortcut = .watchlist } label: {
+                    shortcut("Watchlist", "bookmark.fill")
+                }
+                Button { selectedShortcut = .requests } label: {
+                    shortcut("Requests", "arrow.down.circle.fill")
+                }
+            }.buttonStyle(.plain).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            let recent = ownedItems.filter { $0.addedAt != nil }.sorted {
+                ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast)
+            }.prefix(6)
+            if !recent.isEmpty {
+                Section("Recently added") {
+                    ForEach(recent) { item in
+                        NavigationLink { MediaDetails(item: item, client: client) } label: {
+                            HStack(spacing: 14) {
+                                NativeArtwork(path: item.poster, client: client, symbol: item.category.symbol)
+                                    .frame(width: 44, height: 60).clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.headline).lineLimit(2)
+                                    Text(item.category.title).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    }
+                }
+            }
+        }
+    }
+    private func shortcut(_ title: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(Color.accentColor).font(.title2)
+            Text(title).font(.headline)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).homesteadPanel(radius: 18)
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -42,22 +82,34 @@ struct NativeSearchPage: View {
                 }
                 }
                 }
-                if !search.loading && search.hits.isEmpty {
-                    ContentUnavailableView(query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 ? "Search Homestead" : "No results",
-                        systemImage: "magnifyingglass",
-                        description: Text("Search your libraries, recipes, and enabled search services."))
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                    shortcuts
+                } else if !search.loading && search.hits.isEmpty {
+                    ContentUnavailableView("No results", systemImage: "magnifyingglass",
+                        description: Text("Try a different title or spelling."))
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
             }
-            .listStyle(.plain).listRowSpacing(10).homesteadCanvas()
+            .scrollDismissesKeyboard(.interactively).listStyle(.plain).listRowSpacing(10).homesteadCanvas()
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $selectedShortcut) { destination in
+                if let client {
+                    Group {
+                        switch destination {
+                        case .watchlist: WatchlistPage(client: client, media: ownedItems)
+                        case .requests: RequestQueuePage(client: client)
+                        }
+                    }.toolbar(.visible, for: .navigationBar)
+                }
+            }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 8) {
                     HStack {
-                        Text("GLOBAL SEARCH").font(.caption).tracking(1.5).foregroundStyle(.secondary)
+                        Text("Search").font(.largeTitle.bold())
                         Spacer()
-                        if let onClose { Button("Close", action: onClose).buttonStyle(.bordered) }
+                        if let onClose { Button(action: onClose) { Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44).background(.thinMaterial, in: Circle()) }.accessibilityLabel("Close search") }
                     }.padding(.horizontal, 16).padding(.top, 12)
-                    LibrarySearchField(text: $query, prompt: "Search Homestead")
+                    LibrarySearchField(text: $query, prompt: "Titles, recipes and more")
                         .padding(.horizontal, 12).padding(.bottom, 8)
                 }.background { HomesteadBackdrop() }
             }

@@ -39,8 +39,9 @@ struct CompanionTabs: View {
     private var libraryTabs: some View {
         TabView(selection: $tab) {
             HomeDashboard(model: model, openSearch: { showSearch = true }) { selected in
-                category = selected
-                tab = 1
+                if let media = selected.media { category = media; tab = 1 }
+                if let family = selected.family { familySection = family; tab = 2 }
+                if let adult = selected.adult, !model.adultPrivacy.hidden { adultSection = adult; tab = 5 }
             }
             .modifier(GlobalAddButton { showAdd = true })
             .tabItem { Label("Home", systemImage: "house") }.tag(0)
@@ -146,7 +147,7 @@ private struct HomeDashboard: View {
         return palette.theme == "Light" ? .light : .dark
     }
     let openSearch: () -> Void
-    let openLibrary: (MediaCategory) -> Void
+    let openLibrary: (HomePin) -> Void
     private var recent: [MediaItem] {
         Array(model.media.filter { $0.addedAt != nil }.sorted {
             ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast)
@@ -173,26 +174,8 @@ private struct HomeDashboard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: CGFloat(design.spacing ?? 24)) {
                     MediaLoadStatus(model: model)
-                    Text("Your libraries").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: CGFloat(design.spacing ?? 10))], spacing: CGFloat(design.spacing ?? 10)) {
-                        ForEach(MediaCategory.allCases) { category in
-                            Button { openLibrary(category) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: category.symbol).font(.system(size: 22)).foregroundStyle(palette?.color(\.accent) ?? appearance.color)
-                                        .frame(width: 28).accessibilityHidden(true)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                    Text(category.title).font(.subheadline.bold())
-                                    if design.libraryStats != false {
-                                    Text(model.mediaLoaded ? "\(model.media.filter { $0.category == category }.count)" : "—")
-                                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                                    }
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .padding(10).modifier(HomeSurface(look: palette))
-                            }.buttonStyle(.plain)
-                        }
-                    }
+                    HomePins(model: model, design: design, look: palette, open: openLibrary)
+                        .id(model.pinsKey + String(model.adultPrivacy.hidden))
                     ForEach(design.recentFirst == true ? ["recent","continue"] : ["continue","recent"], id: \.self) { section in
                         if section == "recent" {
                             if design.recentlyAdded != false { recentShelf }

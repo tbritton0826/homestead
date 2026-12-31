@@ -15,6 +15,9 @@ final class CompanionModel {
     private(set) var refreshSummary: String?
     private var pendingReadRecovery = false
     private var activeUserID: String?
+    var pinsKey: String {
+        AppearancePreferences.storageKey(server: serverAddress, user: activeUserID ?? "local-owner") + ".homePins"
+    }
     private(set) var canManageVideos = false
     private(set) var accountRevision = UUID()
     private(set) var busy = false

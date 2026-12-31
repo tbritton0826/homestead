@@ -20,6 +20,12 @@ struct MoreLibrariesView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let client = model.client {
+                    Section("Saved & requested") {
+                        NavigationLink { WatchlistPage(client: client, media: model.media) } label: { Label("Watchlist", systemImage: "bookmark") }
+                        NavigationLink { RequestQueuePage(client: client) } label: { Label("Requests", systemImage: "arrow.down.circle") }
+                    }
+                }
                 Section("Libraries") {
                     if inventoryVisible, let client = model.client {
                         NavigationLink { NativeInventoryPage(client: client) } label: { Label("Inventory", systemImage: "shippingbox") }

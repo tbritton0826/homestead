@@ -49,7 +49,10 @@ struct NativeInventoryPage: View {
     @State private var query = ""
     @State private var showAdd = false
     @State private var tcgTab: TcgLibraryTab = .cards
-    init(client: HomesteadClient) { _store = State(initialValue: NativeInventoryStore(client: client)) }
+    init(client: HomesteadClient, initialSection: InventorySection = .all) {
+        _store = State(initialValue: NativeInventoryStore(client: client))
+        _section = State(initialValue: initialSection)
+    }
     private var visible: [InventoryRecord] { store.records.filter { $0.matches(section: section, query: query) } }
     var body: some View {
         ScrollView {
