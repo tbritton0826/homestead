@@ -100,6 +100,48 @@ struct CompanionTabs: View {
 private struct HomeDashboard: View {
     @Environment(\.homesteadAppearance) private var appearance
     @Bindable var model: CompanionModel
+    @State private var studio = HomeStudioState()
+    @State private var video = HomeLoop()
+    @State private var audio = HomeLoop()
+    @State private var visible = false
+    @State private var suspended = false
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var backdrop: ProfileMediaFile? {
+        guard let id = design.backdrop, !id.isEmpty else { return nil }
+        return studio.files.first { $0.id == id && !$0.file.audio }?.file
+    }
+    private var music: ProfileMediaFile? {
+        guard let id = design.music, !id.isEmpty else { return nil }
+        return studio.files.first { $0.id == id && $0.file.audio }?.file
+    }
+    private var activeVideo: ProfileMediaFile? {
+        guard phase == .active, visible, !reduceMotion, !suspended, let file = backdrop, file.video else { return nil }
+        return file
+    }
+    @ViewBuilder private var playbackControls: some View {
+        if let music, let client = model.client {
+            Button {
+                if audio.playing { audio.stop() } else { audio.start(music, client: client, muted: false) }
+            } label: { Image(systemName: audio.playing ? "stop.fill" : "music.note").frame(width: 38,height: 44) }
+                .accessibilityLabel(audio.playing ? "Stop background music" : "Play background music")
+        }
+        if backdrop?.video == true && !reduceMotion {
+            Button { suspended.toggle() } label: {
+                Image(systemName: suspended ? "play.fill" : "pause.fill").frame(width: 38,height: 44)
+            }.accessibilityLabel(suspended ? "Resume background" : "Pause background")
+        }
+    }
+    @Environment(\.colorScheme) private var scheme
+    private var design: HomeDesign { studio.effective }
+    private var palette: HomeLook? {
+        guard let look = design.look, look.theme != "Default" else { return nil }
+        return look
+    }
+    private var homeScheme: ColorScheme {
+        guard let palette else { return scheme }
+        return palette.theme == "Light" ? .light : .dark
+    }
     let openSearch: () -> Void
     let openLibrary: (MediaCategory) -> Void
     private var recent: [MediaItem] {
@@ -107,41 +149,54 @@ private struct HomeDashboard: View {
             ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast)
         }.prefix(12))
     }
+    @ViewBuilder private var recentShelf: some View {
+        let entries = recent
+        if !entries.isEmpty {
+            Text("Recently added").font(.title2.bold())
+            HomeShelf(design: design, defaultGap: 14) {
+                ForEach(entries) { item in
+                    NavigationLink(value: item) {
+                        MediaPoster(item: item, client: model.client)
+                            .frame(width: design.grid == true ? nil : CGFloat(design.tileSize ?? 140))
+                    }.buttonStyle(.plain)
+                }
+            }
+        } else if model.mediaLoaded {
+            Text(model.media.isEmpty ? "No media yet." : "No recent additions.").foregroundStyle(.secondary)
+        }
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: CGFloat(design.spacing ?? 24)) {
                     MediaLoadStatus(model: model)
                     Text("Your libraries").font(.headline)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: CGFloat(design.spacing ?? 10))], spacing: CGFloat(design.spacing ?? 10)) {
                         ForEach(MediaCategory.allCases) { category in
                             Button { openLibrary(category) } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: category.symbol).font(.system(size: 22)).foregroundStyle(appearance.color)
+                                    Image(systemName: category.symbol).font(.system(size: 22)).foregroundStyle(palette?.color(\.accent) ?? appearance.color)
                                         .frame(width: 28).accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 3) {
                                     Text(category.title).font(.subheadline.bold())
+                                    if design.libraryStats != false {
                                     Text(model.mediaLoaded ? "\(model.media.filter { $0.category == category }.count)" : "—")
                                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                                     }
+                                    }
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .padding(10).homesteadPanel(radius: 16)
+                                .padding(10).modifier(HomeSurface(look: palette))
                             }.buttonStyle(.plain)
                         }
                     }
-                    if let client = model.client { ContinueWatching(client: client, media: model.media, refreshedAt: model.mediaUpdatedAt, hidesEmpty: true).id(model.adultPrivacy.hidden) }
-                    if !recent.isEmpty {
-                        Text("Recently added").font(.title2.bold())
-                        ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(recent) { item in
-                                NavigationLink(value: item) { MediaPoster(item: item, client: model.client).frame(width: 140) }
-                                    .buttonStyle(.plain)
-                            }
-                        }}.scrollIndicators(.hidden)
-                    } else if model.mediaLoaded {
-                        Text(model.media.isEmpty ? "No media yet." : "No recent additions.")
-                            .foregroundStyle(.secondary)
+                    ForEach(design.recentFirst == true ? ["recent","continue"] : ["continue","recent"], id: \.self) { section in
+                        if section == "recent" {
+                            if design.recentlyAdded != false { recentShelf }
+                        } else if design.continueWatching != false, let client = model.client {
+                            ContinueWatching(client: client, media: model.media, refreshedAt: model.mediaUpdatedAt,
+                                             hidesEmpty: true, design: design).id(model.adultPrivacy.hidden)
+                        }
                     }
                 }.padding().padding(.bottom, 90).frame(maxWidth: 1000, alignment: .leading).frame(maxWidth: .infinity)
             }
@@ -150,12 +205,38 @@ private struct HomeDashboard: View {
                 HStack {
                     Text("Welcome home").font(.headline)
                     Spacer()
+                    playbackControls
+                    Button { audio.stop(); studio.begin(local: true) } label: {
+                        Image(systemName: "paintbrush").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Appearance Studio")
                     Button(action: openSearch) { Image(systemName: "magnifyingglass").font(.title2).frame(width: 44, height: 44) }
                         .accessibilityLabel("Search Homestead")
                 }.padding(.leading, 16).padding(.trailing, 6).homesteadControl()
-                    .padding(.horizontal, 12).padding(.top, 4).background { HomesteadBackdrop() }
+                    .padding(.horizontal, 12).padding(.top, 4).background { HomeBackground(look: palette) }
             }
-            .homesteadCanvas()
+            .scrollContentBackground(.hidden)
+            .background {
+                HomeBackground(look: palette).id(palette?.theme)
+                HomeWallpaper(file: backdrop, client: model.client, loop: video)
+            }
+            .environment(\.colorScheme, homeScheme)
+            .foregroundStyle(palette?.color(\.ink) ?? Color.primary)
+            .tint(palette?.color(\.accent) ?? appearance.color)
+            .onAppear { visible = true }
+            .onDisappear { visible = false; audio.stop(); video.stop() }
+            .onChange(of: phase) { _, next in if next != .active { audio.stop() } }
+            .onChange(of: music) { _, _ in audio.stop() }
+            .task(id: activeVideo) {
+                video.stop()
+                if let file = activeVideo, let client = model.client { video.start(file, client: client, muted: true) }
+            }
+            .task(id: model.accountRevision) { await studio.load(model) }
+            .task(id: model.mediaUpdatedAt) {
+                let media = model.media
+                let items = await Task.detached(priority: .utility) { HomeAsset.choices(media) }.value
+                if !Task.isCancelled { studio.files = items }
+            }
+            .sheet(isPresented: $studio.editing) { HomeStudioSheet(studio: studio, model: model) }
             .refreshable {
                 model.requestMediaRefresh()
                 NotificationCenter.default.post(name: Notification.Name("homesteadPhotosRefresh"), object: model.client)

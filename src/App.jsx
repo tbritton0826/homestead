@@ -11,6 +11,8 @@ import LibrarySettingsMenu from "./components/LibrarySettingsMenu.jsx";
 import ServerAccountPanel from "./components/ServerAccountPanel.jsx";
 import LibraryFilterOverlay from "./components/LibraryFilterOverlay.jsx";
 import { posterPreviewUrl } from "./utils/poster-preview.js";
+import { useHomeStudio } from "./components/HomeStudio.jsx";
+import { homeScope } from "./utils/home-studio.js";
 import ServerHomeFeed from "./components/ServerHomeFeed.jsx";
 import { homeCatalog, homeRecentlyAdded, homeProgress, homeRelated } from "./utils/server-home.js";
 import PetPhotoOrganizer from "./components/PetPhotoOrganizer.jsx";
@@ -18855,7 +18857,7 @@ async function fetchSeerrRequests() {
   return response.json();
 }
 
-export function HomePage({ setActiveLibrary, mediaIndex, youtubeIndex, watchlist, requests, setDashboardOpen, setupConfig, setSearchOpen, }) {
+export function HomePage({ studioOptions, setActiveLibrary, mediaIndex, youtubeIndex, watchlist, requests, setDashboardOpen, setupConfig, setSearchOpen, }) {
   const [watchProgress, setWatchProgress] = useState(() => getWatchProgress());
   const [watchOrderProgress, setWatchOrderProgress] = useState(() => getWatchOrderProgress());
   const [activeWatchOrderProgress, setActiveWatchOrderProgress] = useState(() => getActiveWatchOrderProgress());
@@ -19206,8 +19208,7 @@ export function HomePage({ setActiveLibrary, mediaIndex, youtubeIndex, watchlist
   }, [recentMusic.map((artist) => `${artist.id || ""}:${artist.name || artist.title || ""}`).join("|"), homeProgressMusic.map((item) => `${item.id}:${item.updatedAt || ""}`).join("|")]);
 
 
-  const [showWidgetCustomizer, setShowWidgetCustomizer] = useState(false);
-  useDialogFocus({ selector: ".home-appearance-overlay", open: showWidgetCustomizer, onClose: () => setShowWidgetCustomizer(false) });
+  const studio = useHomeStudio({...studioOptions, libraries:mediaIndex?.libraries});
   const dashboardWidgetOptions = [
     { id: "libraryStats", label: "Library counts", description: "Show library counts in the header." },
     { id: "recentActivity", label: "Activity ribbon", description: "Watchlist, requests, and the latest library scan." },
@@ -19215,21 +19216,7 @@ export function HomePage({ setActiveLibrary, mediaIndex, youtubeIndex, watchlist
     { id: "recentlyAdded", label: "Recently Added", description: "One row across your enabled media libraries." },
     { id: "relatedItems", label: "Related titles", description: "Owned titles related to your recent viewing." },
   ];
-  const [dashboardWidgetPrefs, setDashboardWidgetPrefs] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("homesteadDashboardWidgetPreferences")) || {};
-    } catch {
-      return {};
-    }
-  });
-  const widgetEnabled = (id) => dashboardWidgetPrefs?.[id] !== false;
-  function toggleDashboardWidget(id) {
-    setDashboardWidgetPrefs((current) => {
-      const next = { ...current, [id]: current?.[id] === false };
-      localStorage.setItem("homesteadDashboardWidgetPreferences", JSON.stringify(next));
-      return next;
-    });
-  }
+  const widgetEnabled = id => studio.value[id] !== false;
 
 const continueWatching = (() => {
   const rawItems = Object.entries(watchProgress).map(([id, progress]) => ({ id, ...progress }));
@@ -19367,54 +19354,36 @@ const homeStatItems = [
   }
 
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent("homestead-page-context", {
-      detail: {
-        library: "home",
-        title: "Home",
-        stats: widgetEnabled("libraryStats") ? homeStatItems.map((stat) => `${stat.value} ${stat.label}`) : [],
-        headerActions: [{ id: "home-appearance", label: "Appearance", icon: "◉" }],
-      },
-    }));
+    // The shell registers its listener and clears the prior page in parent effects.
+    let disposed = false;
+    queueMicrotask(() => {
+      if (disposed) return;
+      window.dispatchEvent(new CustomEvent("homestead-page-context", {
+        detail: {
+          library: "home",
+          title: "Home",
+          stats: widgetEnabled("libraryStats") ? homeStatItems.map((stat) => `${stat.value} ${stat.label}`) : [],
+          headerActions: [{ id: "home-appearance", label: "Appearance Studio", icon: "◉" }],
+        },
+      }));
+    });
     const receiveAction = (event) => {
       if (event?.detail?.library === "home" && event?.detail?.action === "home-appearance") {
-        setShowWidgetCustomizer(true);
+        studio.open();
       }
     };
     window.addEventListener("homestead-page-action", receiveAction);
-    return () => window.removeEventListener("homestead-page-action", receiveAction);
-  }, [homeStatItems.map((stat) => `${stat.id}:${stat.value}`).join("|"), dashboardWidgetPrefs.libraryStats]);
+    return () => {
+      disposed = true;
+      window.removeEventListener("homestead-page-action", receiveAction);
+    };
+  }, [homeStatItems.map((stat) => `${stat.id}:${stat.value}`).join("|"), studio.value.libraryStats, studio.device, studioOptions.account, studioOptions.deviceKey]);
 
   return (
-    <div className="home-page dashboard-home">
-      {showWidgetCustomizer && typeof document !== "undefined" && createPortal(
-        <div className="settings-modal-overlay home-appearance-overlay" role="dialog" aria-modal="true" aria-label="Home appearance" onClick={() => setShowWidgetCustomizer(false)}>
-        <section className="settings-modal-card dashboard-widget-customizer" onClick={(event) => event.stopPropagation()}>
-          <div className="settings-modal-header">
-            <div>
-              <p className="eyebrow">Appearance</p>
-              <h2>Customize Home</h2>
-              <p>Choose which widgets appear on this Home screen.</p>
-            </div>
-            <button className="secondary-button" type="button" onClick={() => setShowWidgetCustomizer(false)}>Close</button>
-          </div>
-          <div className="settings-modal-body"><div className="dashboard-widget-grid">
-            {dashboardWidgetOptions.map((widget) => (
-              <button
-                key={widget.id}
-                className={`dashboard-widget-toggle ${widgetEnabled(widget.id) ? "active" : ""}`}
-                type="button"
-                onClick={() => toggleDashboardWidget(widget.id)}
-              >
-                <strong>{widgetEnabled(widget.id) ? "✓" : "○"} {widget.label}</strong>
-                <span>{widget.description}</span>
-              </button>
-            ))}
-          </div><div className="modal-actions"><button className="secondary-button" type="button" onClick={() => { localStorage.removeItem("homesteadDashboardWidgetPreferences"); setDashboardWidgetPrefs({}); }}>Reset widgets</button><button className="primary-button" type="button" onClick={() => setShowWidgetCustomizer(false)}>Done</button></div></div>
-        </section>
-        </div>, document.body
-      )}
-
-<ServerHomeFeed recent={recentItems} resume={resumeItems} related={relatedItems} activity={homeActivity} onOpen={openHomeItem} renderCard={renderHomeCard} showRecent={widgetEnabled("recentlyAdded")} showResume={widgetEnabled("continueWatching")} showRelated={widgetEnabled("relatedItems")} showActivity={widgetEnabled("recentActivity")} />
+    <div className="home-page dashboard-home" {...studio.props}>
+      {studio.panel(dashboardWidgetOptions)}
+      {studio.media}
+      <ServerHomeFeed recentFirst={studio.value.recentFirst} recent={recentItems} resume={resumeItems} related={relatedItems} activity={homeActivity} onOpen={openHomeItem} renderCard={renderHomeCard} showRecent={widgetEnabled("recentlyAdded")} showResume={widgetEnabled("continueWatching")} showRelated={widgetEnabled("relatedItems")} showActivity={widgetEnabled("recentActivity")} />
     </div>
   );
 }
@@ -49275,7 +49244,12 @@ const floatingActions = {
 	) : activeLibrary === "account" ? (
 	  <AccountPage setupConfig={setupConfig} setSetupConfig={setSetupConfig} sessionUser={sessionUser} accountPreferences={accountPreferences} setAccountPreferences={setAccountPreferences} />
 	) : activeLibrary === "home" ? (
-  	  <HomePage setActiveLibrary={setActiveLibrary} mediaIndex={mediaIndex} watchlist={watchlist} requests={requests} setDashboardOpen={setDashboardOpen} setupConfig={setupConfig} youtubeIndex={youtubeIndex} setSearchOpen={setSearchOpen}/>
+      <HomePage key={appearanceUserId} studioOptions={{
+        account: userAppearanceConfig.pages?.[homeScope.scopeId]?.homeStudio,
+        deviceKey: JSON.stringify(["homestead-home", appearanceUserId, appearanceDeviceId]),
+        ready: userAppearanceReady,
+        onSave: homeStudio => persistAppearanceScope(homeScope, { homeStudio }),
+      }} setActiveLibrary={setActiveLibrary} mediaIndex={mediaIndex} watchlist={watchlist} requests={requests} setDashboardOpen={setDashboardOpen} setupConfig={setupConfig} youtubeIndex={youtubeIndex} setSearchOpen={setSearchOpen}/>
 	) : activeLibrary === "dashboard" ? (
 	  <DashboardPage setupConfig={setupConfig} mediaIndex={mediaIndex} setActiveLibrary={setActiveLibrary} requests={requests} requestSnapshot={requestSnapshot} stationConfig={stationConfig} setRequestedMediaToolPage={setRequestedMediaToolPage}/>
 	) : activeLibrary === "media" ? (

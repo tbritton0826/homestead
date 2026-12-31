@@ -5,6 +5,28 @@ final class AppearanceCollectionsTests: XCTestCase {
     private func value(_ json: String) throws -> IndexValue {
         try JSONDecoder().decode(IndexValue.self, from: Data(json.utf8))
     }
+    func testHomeStudioAccountAndDeviceLayers() throws {
+        let input = ##"{"ok":true,"config":{"pages":{"movies":{},"home:studio":{"homeStudio":{"look":{"theme":"Aurora","base":"#061227","panel":"#101c34","ink":"#efffff","accent":"#68efd3","opacity":72},"grid":true,"tileSize":178,"relatedItems":false,"music":"music:album/song.mp3"}}}}}"##
+        let account = try JSONDecoder().decode(HomeStudioResponse.self, from: Data(input.utf8)).design
+        XCTAssertEqual(account.look, HomeLook.preset("Aurora"))
+        var device = HomeDesign()
+        device.grid = false
+        device.music = ""
+        device.tileSize = 1000
+        let preview = device.over(account)
+        XCTAssertEqual(preview.tileSize, 220)
+        XCTAssertEqual(preview.grid, false)
+        XCTAssertEqual(preview.music, "")
+        XCTAssertEqual(preview.relatedItems, false)
+        XCTAssertEqual(HomeDesign().over(account), account)
+        let patch = HomeStudioSave(values: .init(homeStudio: account))
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(patch)) as? [String:Any]
+        XCTAssertEqual(encoded?["scopeId"] as? String, "home:studio")
+        XCTAssertEqual(encoded?["bucket"] as? String, "pages")
+        XCTAssertEqual(account.tileSize, 178)
+        XCTAssertNil(HomeDesign().look)
+    }
+
     func testAppearanceRoundTripAndAccountIsolation() throws {
         let preferences = AppearancePreferences(theme: .dark, accent: .purple, surface: .solid)
         XCTAssertEqual(try JSONDecoder().decode(AppearancePreferences.self, from: JSONEncoder().encode(preferences)), preferences)

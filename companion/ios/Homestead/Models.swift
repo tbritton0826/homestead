@@ -63,3 +63,75 @@ struct RecipeMutationResponse: Decodable {
     let message: String?
     let artworkWarning: String?
 }
+
+// The keys are shared with the web Home Studio. Missing values inherit.
+struct HomeLook: Codable, Equatable, Sendable {
+    var theme: String
+    var base: String
+    var panel: String
+    var ink: String
+    var accent: String
+    var opacity: Int
+
+    static func preset(_ name: String) -> HomeLook {
+        switch name {
+        case "Light": return HomeLook(theme: name, base: "#edf2f9", panel: "#ffffff", ink: "#172338", accent: "#3156c9", opacity: 94)
+        case "Dark": return HomeLook(theme: name, base: "#08090d", panel: "#181b23", ink: "#f2f4fb", accent: "#b6a1ff", opacity: 96)
+        case "Aurora": return HomeLook(theme: name, base: "#061227", panel: "#101c34", ink: "#efffff", accent: "#68efd3", opacity: 72)
+        default: return HomeLook(theme: name == "Custom" ? name : "Default", base: "#101521", panel: "#1c2230", ink: "#f4f6ff", accent: "#9476ff", opacity: 90)
+        }
+    }
+}
+
+struct HomeDesign: Codable, Equatable, Sendable {
+    var backdrop: String?
+    var music: String?
+    var look: HomeLook?
+    var tileSize: Int?
+    var spacing: Int?
+    var grid: Bool?
+    var recentFirst: Bool?
+    var continueWatching: Bool?
+    var recentlyAdded: Bool?
+    var libraryStats: Bool?
+    var recentActivity: Bool?
+    var relatedItems: Bool?
+
+    func over(_ parent: HomeDesign) -> HomeDesign {
+        var result = parent
+        result.backdrop = backdrop ?? parent.backdrop
+        result.music = music ?? parent.music
+        if let look { result.look = look.theme == "Custom" ? look : .preset(look.theme) }
+        if let tileSize { result.tileSize = min(220, max(96, tileSize)) }
+        if let spacing { result.spacing = min(32, max(6, spacing)) }
+        result.grid = grid ?? parent.grid
+        result.recentFirst = recentFirst ?? parent.recentFirst
+        result.continueWatching = continueWatching ?? parent.continueWatching
+        result.recentlyAdded = recentlyAdded ?? parent.recentlyAdded
+        result.libraryStats = libraryStats ?? parent.libraryStats
+        result.recentActivity = recentActivity ?? parent.recentActivity
+        result.relatedItems = relatedItems ?? parent.relatedItems
+        return result
+    }
+}
+
+struct HomeStudioResponse: Decodable {
+    struct Configuration: Decodable {
+        struct Pages: Decodable {
+            struct Page: Decodable { let homeStudio: HomeDesign? }
+            enum CodingKeys: String, CodingKey { case home = "home:studio" }
+            let home: Page?
+        }
+        let pages: Pages?
+    }
+    let ok: Bool
+    let config: Configuration
+    var design: HomeDesign { (config.pages?.home?.homeStudio ?? HomeDesign()).over(HomeDesign()) }
+}
+struct HomeStudioSave: Encodable {
+    struct Values: Encodable { let homeStudio: HomeDesign }
+    let bucket = "pages"
+    let scopeId = "home:studio"
+    let replace = true
+    let values: Values
+}

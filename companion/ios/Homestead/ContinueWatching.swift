@@ -7,6 +7,7 @@ struct ContinueWatching: View {
     let media: [MediaItem]
     let refreshedAt: Date?
     var hidesEmpty = false
+    var design = HomeDesign()
     @State private var entries: [(ProfileMediaFile, PlaybackPosition)] = []
     @State private var error: String?
     @State private var viewing: ProfileMediaFile?
@@ -27,8 +28,7 @@ struct ContinueWatching: View {
             if loading && entries.isEmpty && reading.isEmpty { ProgressView("Loading media in progress…") }
             else if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             else if entries.isEmpty && reading.isEmpty { Text("No media in progress.").foregroundStyle(.secondary) }
-            ScrollView(.horizontal) {
-                LazyHStack {
+            HomeShelf(design: design, defaultGap: nil) {
                     ForEach(Array(entries.prefix(24)), id: \.0.id) { file, position in
                         Button { viewing = file } label: {
                             VStack(alignment: .leading) {
@@ -37,7 +37,7 @@ struct ContinueWatching: View {
                                            symbol: file.audio ? "headphones" : "play.rectangle", client: client)
                                 ProgressView(value: position.position, total: max(position.duration, 1))
                                 Text(PlaybackPresentation.time(position.position) + " / " + PlaybackPresentation.time(position.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                            }.frame(width: 140)
+                            }.frame(width: design.grid == true ? nil : CGFloat(design.tileSize ?? 140))
                         }.buttonStyle(.plain)
                     }
                     ForEach(Array(reading.prefix(12))) { item in
@@ -45,11 +45,10 @@ struct ContinueWatching: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 PosterTile(title: item.title, subtitle: "Continue reading", path: item.poster, symbol: "book", client: client)
                                 Label("Read", systemImage: "book").font(.caption2.weight(.semibold))
-                            }.frame(width: 140)
+                            }.frame(width: design.grid == true ? nil : CGFloat(design.tileSize ?? 140))
                         }.buttonStyle(.plain)
                     }
-                }
-            }.scrollIndicators(.hidden)
+            }
            }
           }
         }.task(id: refreshedAt) { await load() }

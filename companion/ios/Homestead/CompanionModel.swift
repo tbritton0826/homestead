@@ -28,7 +28,7 @@ final class CompanionModel {
     private(set) var mediaUpdatedAt: Date?
     private var sessionGeneration = UUID()
     let adultPrivacy = AdultPrivacy()
-    private var appearanceKey: String?
+    private(set) var appearanceKey: String?
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = defaults.string(forKey: "homestead.server")
