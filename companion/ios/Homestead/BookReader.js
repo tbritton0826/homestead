@@ -68,8 +68,9 @@
       });
       let touch;
       rendition.on('touchstart', event => {
-        touch = !closed && event.touches?.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+        touch = !closed && event.touches?.length === 1 && !event.target?.closest?.('a,button,input,textarea,select,audio,video,[contenteditable=true]') ? { id: event.touches[0].identifier, x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
       });
+      rendition.on('touchmove', event => { if (event.touches?.length !== 1) touch = null; });
       rendition.on('touchcancel', () => { touch = null; });
       rendition.on('touchend', event => {
         const start = touch;
@@ -79,6 +80,7 @@
         const selection = event.target?.ownerDocument?.getSelection?.();
         if (selection && !selection.isCollapsed) return;
         const end = event.changedTouches[0];
+        if (start.id !== end.identifier) return;
         const dx = end.clientX - start.x, dy = end.clientY - start.y;
         if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
         const forward = rendition.settings?.direction === 'rtl' ? dx > 0 : dx < 0;

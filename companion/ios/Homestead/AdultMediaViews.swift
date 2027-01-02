@@ -78,7 +78,7 @@ struct AdultProfileDetails: View {
                 if let refreshError { Text(refreshError).foregroundStyle(.orange) }
                 if currentRecord.mediaFiles.isEmpty { Text("No media files available.").foregroundStyle(.secondary) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 10)], spacing: 14) {
-                    ForEach(Array(visibleFiles.prefix(limit))) { file in
+                    libraryPage(visibleFiles, limit: $limit, batch: 60) { file in
                         Button { viewing = file } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 appearance.color.opacity(0.08).aspectRatio(1, contentMode: .fit).overlay {
@@ -94,7 +94,6 @@ struct AdultProfileDetails: View {
                         }.buttonStyle(.plain)
                     }
                 }
-                if visibleFiles.count > limit { Button("Show more") { limit += 60 } }
             }.padding().frame(maxWidth: 1000).frame(maxWidth: .infinity)
         }.homesteadCanvas().navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .homesteadLoading(scanning, message: "Scanning profile folders…")
@@ -125,6 +124,7 @@ struct AdultProfileDetails: View {
             .onReceive(NotificationCenter.default.publisher(for: .homesteadConnectionRecovered)) { notification in
                 if let sender = notification.object as? HomesteadClient, sender === client, refreshError != nil { Task { await reloadProfile() } }
             }
+            .onChange(of: selectedFolder) { _, _ in limit = 60 }
             .onChange(of: selectedTab) { _, _ in selectedFolder = MediaFolderCatalog.all; limit = 60 }
             .onChange(of: preferences) { _, value in
                 if let preferencesKey, let data = try? JSONEncoder().encode(value.validated()) { UserDefaults.standard.set(data, forKey: preferencesKey) }

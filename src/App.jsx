@@ -1,3 +1,5 @@
+import { musicSearchRows, youtubeSearchRows } from "./utils/library-search.js";
+import { activityPreference, refreshActivity } from "./utils/activity-refresh.js";
 import TitleBanner from "./components/TitleBanner";
 import ProfileExport from "./components/ProfileExport.jsx";
 import FamilyPlanner from "./components/FamilyPlanner.jsx";
@@ -25,6 +27,7 @@ import { MediaFolderTabs, useMediaFolders } from "./components/MediaFolderTabs.j
 import { TcgLocationFields, TcgLocationsPanel, TcgHoldingMoves, TcgWishlistPanel } from "./components/TcgStorage.jsx";
 import { lazyFeature, FeatureReloadButton } from "./components/LazyFeature.jsx";
 import { createProfileStartupLoader, initialStartupProfileList, mergeStartupProfileList } from "./utils/profile-startup.js";
+import { bindEpubSwipe } from "./utils/epub-swipe.js";
 import { loadEpub, loadHls, loadBarcodeReader } from "./utils/feature-loaders.js";
 const ModelViewer = lazyFeature(() => import("./components/ModelViewer.jsx"), "3D viewer");
 const FullCalendar = lazyFeature(() => import("./components/CalendarView.jsx"), "calendar");
@@ -11942,10 +11945,10 @@ return (
           <img className="tv-show-poster" src={displayShow.poster} alt="" />
 
           <div className="tv-show-info">
-            <h1>{displayShow.title}</h1>
+            <h1>{movieCaption(displayShow).title}</h1>
 
             {tvLibraryAppearance?.detailMetadata !== false && <div className="tv-detail-meta">
-              <span>{displayShow.year}</span>
+              <span>{movieCaption(displayShow).year}</span>
               <span>{displayShow.genres?.join(" • ")}</span>
               <span>{displayShow.counts?.videos || 0} Episodes</span>
             </div>}
@@ -16660,7 +16663,7 @@ useEffect(() => {
   useEffect(() => {
     if (!selectedShow && !selectedSharedCollection) return;
     window.dispatchEvent(new CustomEvent("homestead-page-context", { detail: {
-      library: "tv", title: selectedShow?.title || selectedSharedCollection?.name || "TV Shows",
+      library: "tv", title: (selectedShow && movieCaption(selectedShow).title) || selectedSharedCollection?.name || "TV Shows",
       appearanceScope: selectedShow ? `tv:${selectedShow.id}` : selectedSharedCollection ? `collection:${selectedSharedCollection.id}` : "all",
     } }));
   }, [selectedShow?.id, selectedShow?.title, selectedSharedCollection?.id, selectedSharedCollection?.name]);
@@ -16822,7 +16825,7 @@ useEffect(() => {
 <button
             key={show.localId || show.id}
             className="tv-card simple-tv-card"
-            aria-label={show.title}
+            aria-label={movieCaption(show).title}
             data-alpha-library="tv"
             data-alpha-letter={getAlphabetBucket(show.title)}
             onClick={() => setSelectedShow(show)}
@@ -16830,8 +16833,8 @@ useEffect(() => {
             <LibraryPoster src={show.poster} />
 
             <div className="tv-card-overlay">
-              {studio.value.showTitle !== false && <h3>{show.title}</h3>}
-              {studio.value.showYear && show.year && <small>{show.year}</small>}
+              {studio.value.showTitle !== false && <h3>{movieCaption(show).title}</h3>}
+              {studio.value.showYear !== false && movieCaption(show).year && <small>{movieCaption(show).year}</small>}
               {studio.value.showOverview && <span className="ms-summary">{show.description}</span>}
             </div>
           </button>
@@ -19396,6 +19399,9 @@ const homeStatItems = [
   showAI ? { id: "ai", label: "AI", value: "Tools", target: "ai" } : null,
 ].filter(Boolean);
 
+  const pinnable = homeStatItems.filter(stat => typeof stat.value === "number");
+  if (enabledLibraries.photos) pinnable.push({id:"photos", target:"photos", label:"Photos", value:Object.keys(mediaIndex?.libraries?.photos || {}).length});
+  const pinned = pinnable.filter(stat => !studio.value.homePins || studio.value.homePins.includes(stat.id));
   const homeItems = useMemo(() => homeCatalog(mediaIndex, youtubeCreators, enabledLibraries), [mediaIndex, youtubeCreators, enabledLibraries]);
   const recentItems = useMemo(() => homeRecentlyAdded(homeItems), [homeItems]);
   const resumeItems = homeProgress(homeItems, watchProgress, continueWatching.filter((item) => item.type === "watch-order").map(getHomeCollectionDisplay), Object.keys(homeCollectionAppearance)).filter((item) => item.type === "book" ? widgetEnabled("continueReading") : ["music", "audiobook"].includes(item.type) ? widgetEnabled("continueListening") : item.type === "youtube" ? widgetEnabled("continueYouTube") : true);
@@ -19420,7 +19426,9 @@ const homeStatItems = [
     const type = item.type === "audiobook" ? "book" : item.type;
     const entity = item.entity || item;
     const poster = type === "book" ? getDashboardBookPoster({ ...entity, ...item }) : type === "music" ? getDashboardMusicPoster(item) || entity.poster || entity.cover : type === "youtube" ? getDashboardYouTubePoster(item) : ["movie", "tv"].includes(type) ? getMatchedPosterOrLocalPoster(type === "movie" ? "movies" : "tv", entity, item.poster || "") : item.poster;
-    return <HomeDashboardMiniPosterCard item={item} title={item.type === "tv" ? item.showTitle || entity.name || entity.title : item.title || item.name} subtitle={item.type === "watch-order" ? `Episode ${item.episodeNumber || 1} of ${item.episodeCount || "?"}` : item.artist || item.creatorName} poster={poster} libraryType={type === "watch-order" ? "movie" : type} progress={item.progress ?? null} pills={[item.libraryLabel, item.episodePill].filter(Boolean)} onClick={onClick} />;
+    const rawTitle = item.type === "tv" ? item.showTitle || entity.name || entity.title : item.title || item.name;
+    const cardTitle = ["movie","tv","youtube"].includes(type) ? movieCaption({title:rawTitle, year:entity.year}).title : rawTitle;
+    return <HomeDashboardMiniPosterCard item={item} title={cardTitle} subtitle={item.type === "watch-order" ? `Episode ${item.episodeNumber || 1} of ${item.episodeCount || "?"}` : item.artist || item.creatorName} poster={poster} libraryType={type === "watch-order" ? "movie" : type} progress={item.progress ?? null} pills={[item.libraryLabel, item.episodePill].filter(Boolean)} onClick={onClick} />;
   }
 
   useEffect(() => {
@@ -19451,7 +19459,14 @@ const homeStatItems = [
 
   return (
     <div className="home-page dashboard-home" {...studio.props}>
-      {studio.panel(dashboardWidgetOptions)}
+      {studio.panel(dashboardWidgetOptions, pinnable)}
+      {studio.value.pinLayout && pinned.length > 0 && <nav className="home-pins" aria-label="Pinned libraries" data-layout={studio.value.pinLayout}>
+        {pinned.map(pin => <button key={pin.id} type="button" title={pin.label} aria-label={pin.label + " (" + pin.value + ")"}
+          className="secondary-button" onClick={()=>setActiveLibrary(pin.target)}>
+          <span aria-hidden="true">{getDashboardFallbackIcon(pin.id)}</span>
+          {studio.value.pinLayout === "standard" && <><strong>{pin.label}</strong><small>{pin.value}</small></>}
+        </button>)}
+      </nav>}
       {studio.media}
       <ServerHomeFeed recentFirst={studio.value.recentFirst} recent={recentItems} resume={resumeItems} related={relatedItems} activity={homeActivity} onOpen={openHomeItem} renderCard={renderHomeCard} showRecent={widgetEnabled("recentlyAdded")} showResume={widgetEnabled("continueWatching")} showRelated={widgetEnabled("relatedItems")} showActivity={widgetEnabled("recentActivity")} />
     </div>
@@ -20268,7 +20283,7 @@ function buildYouTubeSeriesCatalog(creators = [], dedicatedSeries = []) {
       if (!series.poster) series.poster = playlist.thumbnail || playlist.thumb || playlist.playlist_thumbnail_url || playlist.playlist_thumbnail || "";
       if (!series.playlistId) series.playlistId = playlist.id || playlist.playlistId || playlist.playlist_id || "";
     });
-    (Array.isArray(creator.videos) ? creator.videos : []).forEach((video) => {
+    Object.values(creator.videos || {}).forEach((video) => {
       const seriesName = video.series || video.seriesName || video.playlistTitle || video.metadata?.series || video.metadata?.playlistTitle || "Other Videos";
       const seasonName = normalizeYouTubeSeason(video, seriesName);
       const series = ensure(seriesName);
@@ -20321,6 +20336,12 @@ useEffect(() => {
     if (dashboardOpen?.type !== "youtube") return;
     if (!youtubeIndex) return;
 
+    if (dashboardOpen.seriesId) {
+      const hit = series.find(row => row.id === dashboardOpen.seriesId);
+      if (hit) { setSelectedCreator(null); setSelectedSeries(hit); }
+      setDashboardOpen(null);
+      return;
+    }
     const targetCreator = String(dashboardOpen.id || "").toLowerCase().trim();
 
     const targetVideoPath = String(dashboardOpen.videoPath || "").toLowerCase().trim();
@@ -20331,14 +20352,9 @@ useEffect(() => {
         String(item.name || "").toLowerCase().trim() === targetCreator ||
         String(item.title || "").toLowerCase().trim() === targetCreator;
 
-      const videoMatches = Object.values(item.videos || {}).some((video) => {
-        return (
-          String(video.path || "").toLowerCase().trim() === targetVideoPath ||
-          String(video.file || "").toLowerCase().trim() === targetVideoPath ||
-          String(video.src || "").toLowerCase().trim() === targetVideoPath
-        );
-      });
-
+      const videoMatches = targetVideoPath && Object.values(item.videos || {}).some(video =>
+        [video.path, video.sourcePath, video.publicPath, video.file, video.filename, video.url]
+          .some(value => String(value || "").toLowerCase().trim() === targetVideoPath));
       return creatorMatches || videoMatches;
     });
 
@@ -20347,6 +20363,7 @@ useEffect(() => {
       return;
     }
 
+    setSelectedSeries(null);
     setPendingVideoPath(dashboardOpen.videoPath || dashboardOpen.path || "");
     setSelectedCreator(creator);
     setDashboardOpen(null);
@@ -20458,8 +20475,7 @@ return (
       </div>
 
       {tab === "creators" && (
-        <div className="youtube-grid">
-          {creators.map((creator) => (
+        <ProgressiveLibraryGrid className="youtube-grid" libraryId="youtube-creators" items={creators} getLetter={creator => getAlphabetBucket(creator.name)} renderItem={(creator) => (
             <button
               key={creator.id}
               className="youtube-creator-card"
@@ -20472,13 +20488,11 @@ return (
                 <p>{creator.videoCount || 0} archived videos</p>
               </div>
             </button>
-          ))}
-        </div>
+          )} />
       )}
 
       {tab === "series" && (
-        <div className="youtube-grid">
-          {series.map((item) => {
+        <ProgressiveLibraryGrid className="youtube-grid" libraryId="youtube-series" items={series} getLetter={item => getAlphabetBucket(item.title)} renderItem={(item) => {
             const seasons = Object.values(item.seasons || {});
             const totalVideos = seasons.reduce(
               (sum, season) => sum + (season.videos?.length || 0),
@@ -20500,8 +20514,7 @@ return (
                 </div>
               </button>
             );
-          })}
-        </div>
+          }} />
       )}
 
       {tab === "collections" && (
@@ -21128,7 +21141,7 @@ function BookReader({ file, book, onClose, compact = false }) {
 
     let cancelled = false;
     let epubBook = null;
-    let rendition = null;
+    let rendition = null, unbindSwipe;
 
     async function loadBook() {
       const savedProgress = (typeof getBookReadingProgress === "function" ? getBookReadingProgress(book, file, getWatchProgress()) : null) || getWatchProgress()[progressKey] || getWatchProgress()[book?.id];
@@ -21146,6 +21159,9 @@ function BookReader({ file, book, onClose, compact = false }) {
       });
 
       renditionRef.current = rendition;
+      unbindSwipe = bindEpubSwipe(rendition, () => {
+        if (!cancelled) setReaderError("Could not turn the page. Try the navigation buttons.");
+      });
 
       await rendition.display(savedProgress?.path === file.path ? savedProgress.location || undefined : undefined);
       if (cancelled) return;
@@ -21178,6 +21194,8 @@ function BookReader({ file, book, onClose, compact = false }) {
     return () => {
       cancelled = true;
 
+      unbindSwipe?.();
+      if (renditionRef.current === rendition) renditionRef.current = null;
       if (rendition) {
         rendition.destroy();
       }
@@ -21285,7 +21303,7 @@ function findLocalMusicAlbumArtwork(audioFile = {}, files = []) {
 
 function normalizeLocalMusicSong(audioFile = {}, artistFolder = {}, files = []) {
   const pathParts = String(audioFile.path || audioFile.sourcePath || "").split("/").filter(Boolean);
-  const embedded = audioFile.metadata || audioFile.tags || {};
+  const embedded = { ...audioFile.tags, ...audioFile.metadata };
   const artist = embedded.artist || embedded.albumArtist || artistFolder.name || pathParts[2] || "Unknown Artist";
   const directParent = pathParts[pathParts.length - 2] || '';
   const albumParent = /^(?:cd|disc|disk)\s*\d+$/i.test(directParent) ? pathParts[pathParts.length - 3] : directParent;
@@ -21580,7 +21598,7 @@ function MusicArtistAutoMatchPanel({ artists = [], albums = [], songs = [], onMa
   );
 }
 
-function MusicPage({ mediaIndex, dashboardOpen, setDashboardOpen, setActiveLibrary, setHideLibraryHeader, setHideSidebar, selectedArtist, setSelectedArtist, setupConfig, setRequestedMediaToolPage, setGlobalAudioTrack, metadataMatchesVersion = 0, }) {
+function MusicPage({ openGlobalSearch, mediaIndex, dashboardOpen, setDashboardOpen, setActiveLibrary, setHideLibraryHeader, setHideSidebar, selectedArtist, setSelectedArtist, setupConfig, setRequestedMediaToolPage, setGlobalAudioTrack, metadataMatchesVersion = 0, }) {
   const [selectedSong, setSelectedSong] = useState(null);
   const [libraryTab, setLibraryTab] = useState("artists");
   const [playingAudio, setPlayingAudio] = useState(null);
@@ -21830,8 +21848,8 @@ const loadDiscoveredArtistSongs = async (artist) => {
   }
 };
 
-const searchMusicDiscovery = async () => {
-  const query = musicSearchQuery.trim();
+const searchMusicDiscovery = async (term) => {
+  const query = term.trim();
 
   if (!query) return;
 
@@ -22108,7 +22126,7 @@ const normalizeMusicTrack = (song) => {
       audioSource.mediaUrl ||
       audioSource.path ||
       song.path ||
-      "",
+      (audioSource.sourcePath ? getPlayableMediaUrl(audioSource) : ""),
     sourcePath:
       song.sourcePath ||
       audioSource.sourcePath ||
@@ -22322,6 +22340,22 @@ const requestDiscoveredSong = async (song = {}) => {
 
 useEffect(() => {
   if (dashboardOpen?.type !== "music") return;
+  if (dashboardOpen.discovery) {
+    setSelectedDiscoveredArtist(null);
+    setSelectedOwnedArtist(null);
+    setLibraryTab("discover");
+    setMusicSearchQuery(dashboardOpen.discovery);
+    searchMusicDiscovery(dashboardOpen.discovery);
+    setDashboardOpen(null);
+    return;
+  }
+  if (dashboardOpen.trackPath) {
+    if (!songs.length) return;
+    const track = songs.find(song => (song.audioFile?.path || song.audioFile?.sourcePath) === dashboardOpen.trackPath);
+    if (track) { setLibraryTab("songs"); playMusicTrack(track, [track]); }
+    setDashboardOpen(null);
+    return;
+  }
 
   const artist = artistGroups.find(
     (item) => item.artist === dashboardOpen.id
@@ -22331,7 +22365,7 @@ useEffect(() => {
 
   openUnifiedArtistPage(artist);
   setDashboardOpen(null);
-}, [dashboardOpen, artistGroups, setDashboardOpen]);
+}, [dashboardOpen, songs, artistGroups, setDashboardOpen]);
 
 useEffect(() => {
   const isDetailOpen =
@@ -23263,29 +23297,9 @@ if (selectedArtist) {
 {libraryTab === "discover" && (
   <div className="panel">
     <h3>Discover Music</h3>
-    <p>Search for artists, albums, and songs using MusicBrainz.</p>
-
     <div className="settings-row">
-      <input
-        type="text"
-        value={musicSearchQuery}
-        onChange={(event) => setMusicSearchQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            searchMusicDiscovery();
-          }
-        }}
-        placeholder="Search artists, albums, or songs..."
-      />
-
-      <button
-        className="primary-button"
-        type="button"
-        onClick={searchMusicDiscovery}
-        disabled={musicSearchLoading}
-      >
-        {musicSearchLoading ? "Searching..." : "Search"}
-      </button>
+      <button type="button" className="secondary-button" onClick={openGlobalSearch}>Search Homestead</button>
+      {musicSearchLoading ? "Searching…" : musicSearchQuery && <span>MusicBrainz results for “{musicSearchQuery}”</span>}
 {musicSearchError && (
   <p style={{ color: "#ff8a8a", marginTop: "0.75rem" }}>
     {musicSearchError}
@@ -23482,8 +23496,7 @@ onClick={() => {
 )}
 
 {libraryTab === "songs" && (
-  <div className="music-song-list alpha-aware-list">
-    {sortedSongs.map((song, index) => (
+  <ProgressiveLibraryGrid className="music-song-list alpha-aware-list" libraryId="music-songs" items={sortedSongs} getLetter={song => getAlphabetBucket(song.title || song.name || song.artist)} renderItem={(song, index) => (
       <div
         key={song.id}
         data-alpha-library="music-songs"
@@ -23491,13 +23504,11 @@ onClick={() => {
       >
         <MusicSongRow song={song} index={index} onPlay={(track) => playMusicTrack(track, sortedSongs)} />
       </div>
-    ))}
-  </div>
+    )} />
 )}
 
 {libraryTab === "videos" && (
-  <div className="file-list alpha-aware-list">
-    {musicVideos.map((song) => (
+  <ProgressiveLibraryGrid className="file-list alpha-aware-list" libraryId="music-videos" items={musicVideos} getLetter={song => getAlphabetBucket(song.title || song.name || song.artist)} renderItem={(song) => (
       <button
         key={song.videoFile.path}
         className="secondary-button"
@@ -23519,13 +23530,12 @@ onClick={() => {
           ""
         )}
       </button>
-    ))}
-  </div>
+    )} />
 )}
 
 {libraryTab === "albums" && (
-  <div className="music-album-grid alpha-aware-grid">
-    {albumGroups.map((album) => (
+  <>
+  <ProgressiveLibraryGrid className="music-album-grid alpha-aware-grid" libraryId="music-albums" items={albumGroups} getLetter={album => getAlphabetBucket(album.title)} renderItem={(album) => (
       <article
         key={album.key}
         className="music-album-card"
@@ -23560,9 +23570,9 @@ onClick={() => {
           </div>
         </div>
       </article>
-    ))}
+    )} />
     {!albumGroups.length && <div className="empty-state">No album names were found in the scanned music tags or folders.</div>}
-  </div>
+  </>
 )}
 
 {libraryTab === "playlists" && (
@@ -28246,6 +28256,7 @@ function AcquisitionSearchSection({ title, results = [], requestBusy = "", onReq
 }
 
 function GlobalSearchResults({
+  canSearchMusic = false,
   query,
   results,
   seerrResults = [],
@@ -28327,6 +28338,10 @@ function GlobalSearchResults({
 
   return (
     <div className="global-search-results">
+      {canSearchMusic && query.trim().length >= 2 && <button type="button" className="global-search-result"
+        onMouseDown={event => event.preventDefault()} onClick={()=>onSelect({type:"music-discover",query:query.trim()})}>
+        Search MusicBrainz for “{query.trim()}”
+      </button>}
       {Object.entries(groupedInternal).map(([groupKey, groupResults]) => (
         <div key={groupKey}>
           <div className="global-search-section-title">
@@ -33177,11 +33192,9 @@ function GlobalAudioPlayer({ track, onClose, onTrackChange }) {
   const [ebookIndex, setEbookIndex] = useState(0);
   useEffect(() => { setEbookIndex(0); }, [readAlongBook?.id]);
   useEffect(() => {
-    if (track?.openPlayer) {
-      setExpanded(true);
-      setActivePanel("");
-    }
-  }, [track]);
+    if (track?.openPlayer) setExpanded(true);
+    if (!isAudiobook) setActivePanel(current => current === "read-along" ? "" : current);
+  }, [track, isAudiobook]);
 
   const formatTime = (value = 0) => {
     if (!Number.isFinite(value)) return "0:00";
@@ -36173,7 +36186,7 @@ function UniversalIntakeModal({ activeLibrary = "inventory", initialMode = "home
 }
 
 
-function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
+function ActivityCenter({ preferenceKey, open, onClose, onNewIntake, onCountChange }) {
   useDialogFocus({ selector: ".activity-workspace", open: open, onClose: onClose });
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -36188,31 +36201,39 @@ function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedApprovalFields, setSelectedApprovalFields] = useState([]);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [autoRemoveCompleted, setAutoRemoveCompleted] = useState(() => localStorage.getItem("homestead-activity-auto-remove-completed") === "true");
-
+  const [autoRemoveCompleted, setAutoRemoveCompleted] = useState(() => !!preferenceKey && localStorage.getItem(preferenceKey) === "true");
+  const refreshRevision = useRef(0);
   const refresh = useCallback(async () => {
+    const revision = ++refreshRevision.current;
     setLoading(true);
-    setError("");
     try {
-      const response = await fetch("/api/activity", { headers: { Accept: "application/json" } });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok) throw new Error(data.message || "Unable to load activity.");
+      const data = await refreshActivity(preferenceKey);
+      if (revision !== refreshRevision.current) return;
+      setError(data.cleanupError || "");
       const next = Array.isArray(data.items) ? data.items : [];
       setItems(next);
-      setSelectedItem((current) => current ? next.find((item) => item.id === current.id) || current : null);
+      setSelectedItem(current => next.find(item => item.id === current?.id) ?? null);
       onCountChange?.(Number(data.needsAttentionCount ?? next.filter((item) => ["pending", "queued", "needs-attention", "failed"].includes(item.status)).length));
     } catch (loadError) {
-      setError(loadError.message || "Unable to load activity.");
+      if (revision === refreshRevision.current) setError(loadError.message || "Unable to load activity.");
     } finally {
-      setLoading(false);
+      if (revision === refreshRevision.current) setLoading(false);
     }
-  }, [onCountChange]);
+  }, [onCountChange, preferenceKey]);
 
   useEffect(() => {
     if (!open) return undefined;
-    refresh();
-    const timer = window.setInterval(refresh, 2000);
-    return () => window.clearInterval(timer);
+    setAutoRemoveCompleted(!!preferenceKey && localStorage.getItem(preferenceKey) === "true");
+    let stopped = false, timer;
+    const schedule = () => {
+      if (!stopped) timer = window.setTimeout(async () => { await refresh(); schedule(); }, 2000);
+    };
+    refresh().then(schedule);
+    const sync = event => {
+      if (event.key === preferenceKey) setAutoRemoveCompleted(event.newValue === "true");
+    };
+    window.addEventListener("storage", sync);
+    return () => { stopped = true; refreshRevision.current++; window.clearTimeout(timer); window.removeEventListener("storage", sync); };
   }, [open, refresh]);
   if (!open) return null;
 
@@ -36254,9 +36275,9 @@ function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
     }
   }
 
-  async function removeItem(item, { skipConfirm = false } = {}) {
+  async function removeItem(item) {
     if (!item?.id) return;
-    if (!skipConfirm && !window.confirm(`Remove “${item.title || item.code || "this activity"}” from Activity Center? The linked library item will not be deleted.`)) return;
+    if (!window.confirm(`Remove “${item.title || item.code || "this activity"}” from Activity Center? The linked library item will not be deleted.`)) return;
     try {
       const response = await fetch(`/api/activity/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       const data = await response.json().catch(() => ({}));
@@ -36268,21 +36289,12 @@ function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
     }
   }
 
-  async function setAutoRemovePreference(enabled) {
-    if (enabled && !window.confirm("Automatically remove completed Activity Center entries? This only removes activity history; linked library records remain.")) return;
+  function setAutoRemovePreference(enabled) {
+    if (!preferenceKey) return;
+    if (enabled && !window.confirm("Remove completed activity history for all administrators when this browser refreshes activity? Linked library records and review items stay intact.")) return;
+    localStorage.setItem(preferenceKey, String(enabled));
     setAutoRemoveCompleted(enabled);
-    localStorage.setItem("homestead-activity-auto-remove-completed", String(enabled));
-    if (enabled) {
-      try {
-        const response = await fetch("/api/activity/cleanup-completed", { method: "POST" });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.ok) throw new Error(data.message || "Unable to clear completed activity.");
-        setSelectedItem(null); setDetailOpen(false);
-        await refresh();
-      } catch (cleanupError) {
-        setError(cleanupError.message || "Unable to clear completed activity.");
-      }
-    }
+    refresh();
   }
 
   function chooseItem(item) {
@@ -36375,7 +36387,7 @@ function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
         <section className="activity-page-heading">
           <div><p>Homestead</p><h1>Activity & Notifications</h1><span>Monitor scans and metadata work, then review proposed profile changes before anything is applied.</span></div>
           <div className="activity-page-actions">
-            <label className="activity-auto-remove-toggle" title="Completed activity is removed from Activity Center; linked library records remain."><input type="checkbox" checked={autoRemoveCompleted} onChange={(event) => setAutoRemovePreference(event.target.checked)} /><span>Auto-remove completed</span></label>
+            <label className="activity-auto-remove-toggle" title="This browser clears completed activity history for all administrators during refresh. Review items and linked library records remain."><input type="checkbox" disabled={!preferenceKey} checked={autoRemoveCompleted} onChange={(event) => setAutoRemovePreference(event.target.checked)} /><span>Auto-remove completed</span></label>
             <button type="button" className="secondary-button" onClick={refresh} disabled={loading}>↻ Refresh</button>
             <button type="button" className="primary-button" onClick={onNewIntake}>＋ New Intake</button>
           </div>
@@ -36445,7 +36457,7 @@ function ActivityCenter({ open, onClose, onNewIntake, onCountChange }) {
               {selectedItem.retryable !== false && ["failed", "needs-attention", "queued"].includes(selectedItem.status) && <button type="button" className="secondary-button" onClick={() => retryItem(selectedItem)}>Retry</button>}
               {selectedItem.cancellable && selectedItem.status === "processing" && <button type="button" className="danger-button" onClick={() => updateItem(selectedItem, { status: "cancelled" })}>Cancel task</button>}
               {selectedItem.status === "completed" && <button type="button" className="danger-button" onClick={() => removeItem(selectedItem)}>Remove activity</button>}
-              {selectedItem.status !== "processing" && selectedItem.status !== "completed" && <button type="button" className="primary-button" onClick={async () => { await updateItem(selectedItem, { status: "completed" }); if (autoRemoveCompleted) await removeItem(selectedItem, { skipConfirm: true }); }}>Mark complete</button>}
+              {selectedItem.status !== "processing" && selectedItem.status !== "completed" && <button type="button" className="primary-button" onClick={async () => { await updateItem(selectedItem, { status: "completed" }); }}>Mark complete</button>}
             </>}
           </footer>
         </>}
@@ -46728,6 +46740,8 @@ function HomesteadApp({ sessionUser, onLogout }) {
   const [activityCount, setActivityCount] = useState(0);
   const [activityActiveCount, setActivityActiveCount] = useState(0);
   const [activeForm, setActiveForm] = useState(null);
+  const activityPreferenceKey = useMemo(() => canManageActivity && !sessionUser?.readOnly
+    ? activityPreference(sessionUser) : null, [canManageActivity, sessionUser?.readOnly, sessionUser?.id, sessionUser?.role]);
   const refreshActivityCount = useCallback(async () => {
     if (!canManageActivity) {
       setActivityCount(0);
@@ -46735,14 +46749,13 @@ function HomesteadApp({ sessionUser, onLogout }) {
       return;
     }
     try {
-      const response = await fetch("/api/activity?summary=1", { headers: { Accept: "application/json" } });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && data.ok) {
+      const data = await refreshActivity(activityPreferenceKey, true);
+      if (data.ok) {
         setActivityCount(Number(data.needsAttentionCount || 0));
         setActivityActiveCount(Number(data.activeCount || 0));
       }
     } catch { /* Activity remains available even if the badge cannot load. */ }
-  }, [canManageActivity]);
+  }, [canManageActivity, activityPreferenceKey]);
   useEffect(() => {
     if (!canManageActivity) {
       setActivityCenterOpen(false);
@@ -48241,6 +48254,7 @@ const getOwnedStatus = () => "owned";
 const searchMetadataMatches = useMemo(() => loadHomesteadMetadataMatches(), [metadataMatchesVersion]);
 
 const searchCorpusActive = searchOpen || Boolean(searchText);
+const searchCreators = useMemo(() => Object.values(youtubeIndex?.creators || mediaIndex?.libraries?.youtube || mediaIndex?.youtube?.creators || {}), [youtubeIndex, mediaIndex]);
 const localSearchCorpus = useMemo(() => searchCorpusActive
   ? [
       ...(canSearchMovies
@@ -48282,35 +48296,12 @@ const localSearchCorpus = useMemo(() => searchCorpusActive
           }))
         : []),
 
-      ...(canSearchMusic
-        ? Object.values(mediaIndex?.libraries?.music || {}).map((item) => ({
-            id: item.id || item.name,
-            title: item.name,
-            subtitle: "Music Artist",
-            type: "music",
-            library: "music",
-            ...buildOwnedSearchArtwork(item, "music", searchMetadataMatches),
-            icon: "🎵",
-            status: getOwnedStatus(),
-          }))
-        : []),
-
-      ...(canSearchYoutube
-        ? Object.values(
-            mediaIndex?.libraries?.youtube ||
-              mediaIndex?.youtube?.creators ||
-              {}
-          ).map((item) => ({
-            id: item.id,
-            title: item.name,
-            subtitle: "YouTube Creator",
-            type: "youtube",
-            library: "youtube",
-            ...buildOwnedSearchArtwork(item, "youtube", searchMetadataMatches),
-            icon: "▶️",
-            status: getOwnedStatus(),
-          }))
-        : []),
+      ...(canSearchMusic ? musicSearchRows(mediaIndex?.libraries?.music,
+        key => getHomesteadMetadataMatchFromIndex(searchMetadataMatches, "music", key),
+        cleanMusicTrackTitle, item => buildOwnedSearchArtwork(item, "music", searchMetadataMatches)) : []),
+      ...(canSearchYoutube ? youtubeSearchRows(searchCreators,
+        buildYouTubeSeriesCatalog(searchCreators, Object.values(youtubeIndex?.series || {})),
+        item => buildOwnedSearchArtwork(item, "youtube", searchMetadataMatches)) : []),
 
       ...inventorySearchItems,
 
@@ -48356,7 +48347,7 @@ const localSearchCorpus = useMemo(() => searchCorpusActive
           ]
         : []),
     ].map((item) => ({ ...item, searchText: String(item.searchText || `${item.title || ""} ${item.subtitle || ""}`).toLowerCase() }))
-  : [], [searchCorpusActive, mediaIndex, searchMetadataMatches, inventorySearchItems, pluginSearchResults, people, performers, celebrities, canSearchMovies, canSearchTv, canSearchBooks, canSearchMusic, canSearchYoutube, canSearchAdult]);
+  : [], [searchCorpusActive, mediaIndex, youtubeIndex, searchCreators, searchMetadataMatches, inventorySearchItems, pluginSearchResults, people, performers, celebrities, canSearchMovies, canSearchTv, canSearchBooks, canSearchMusic, canSearchYoutube, canSearchAdult]);
 const searchResults = useMemo(() => {
   const tokens = searchText.split(/\s+/).filter(Boolean);
   return tokens.length ? localSearchCorpus.filter((item) => tokens.every((token) => item.searchText.includes(token))) : [];
@@ -48581,6 +48572,11 @@ function openAdultFaceSearch(initialQuery = "") {
 
 function handleSearchSelect(result) {
   setQuery("");
+  if (result.type === "music-discover" && canSearchMusic) {
+    setDashboardOpen({type:"music", discovery:result.query});
+    setActiveLibrary("music");
+    return;
+  }
 
   if (result.pluginId) {
     setActiveLibrary(`plugin:${result.pluginId}`);
@@ -48613,13 +48609,13 @@ function handleSearchSelect(result) {
   }
 
   if (result.type === "music") {
-    setDashboardOpen({ type: "music", id: result.id });
+    setDashboardOpen({ type: "music", id: result.artist || result.id, trackPath: result.trackPath });
     setActiveLibrary("music");
     return;
   }
 
   if (result.type === "youtube") {
-    setDashboardOpen({ type: "youtube", id: result.id });
+    setDashboardOpen({ type: "youtube", id: result.creatorId || result.id, videoPath: result.videoPath, seriesId: result.seriesId });
     setActiveLibrary("youtube");
     return;
   }
@@ -49297,6 +49293,7 @@ const floatingActions = {
         />
 
         <GlobalSearchResults
+          canSearchMusic={canSearchMusic}
           query={query}
           results={searchResults}
           seerrResults={seerrResults}
@@ -49408,7 +49405,7 @@ const floatingActions = {
 	) : activeLibrary === "photos" ? (
 	  <PhotosPage mediaIndex={mediaIndex} setNavBackAction={setNavBackAction} setContextHeaderStats={setContextHeaderStats} externalCount openImageViewer={openImageViewer} appearance={effectiveMediaAppearance} albumId={photoAppearanceAlbumId} onAlbumChange={setPhotoAlbumId} />
 	) : activeLibrary === "music" ? (
-	  <MusicPage mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setActiveLibrary={setActiveLibrary} setHideLibraryHeader={setHideLibraryHeader} setHideSidebar={setHideSidebar} selectedArtist={selectedArtist} setSelectedArtist={setSelectedArtist} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} setGlobalAudioTrack={setGlobalAudioTrack} metadataMatchesVersion={metadataMatchesVersion}/>
+	  <MusicPage openGlobalSearch={() => setSearchOpen(true)} mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setNavBackAction={setNavBackAction} setActiveLibrary={setActiveLibrary} setHideLibraryHeader={setHideLibraryHeader} setHideSidebar={setHideSidebar} selectedArtist={selectedArtist} setSelectedArtist={setSelectedArtist} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} setGlobalAudioTrack={setGlobalAudioTrack} metadataMatchesVersion={metadataMatchesVersion}/>
 	) : activeLibrary === "books" ? (
 	  <BooksPage key={appearanceUserId} studioOptions={libraryStudioOptions} metadataMatchesLoading={metadataMatchesLoading} metadataMatchesError={metadataMatchesError} mediaIndex={mediaIndex} dashboardOpen={dashboardOpen} setDashboardOpen={setDashboardOpen} setActiveLibrary={setActiveLibrary} setNavBackAction={setNavBackAction} setHideSidebar={setHideSidebar} setHideLibraryHeader={setHideLibraryHeader} setupConfig={setupConfig} setRequestedMediaToolPage={setRequestedMediaToolPage} metadataMatchesVersion={metadataMatchesVersion} setGlobalAudioTrack={setGlobalAudioTrack}/>
 	) : activeLibrary === "inventory" ? (
@@ -49533,7 +49530,7 @@ const floatingActions = {
   />
 )}
 
-{canManageActivity && <ActivityCenter
+{canManageActivity && <ActivityCenter key={activityPreferenceKey} preferenceKey={activityPreferenceKey}
   open={activityCenterOpen}
   onClose={() => setActivityCenterOpen(false)}
   onCountChange={setActivityCount}

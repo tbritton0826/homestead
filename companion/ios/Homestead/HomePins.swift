@@ -45,7 +45,7 @@ struct HomePins: View {
                     Label("Edit pins", systemImage: "pin").font(.subheadline).frame(minHeight: 44)
                 }
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: CGFloat(design.spacing ?? 10))],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: design.compactPins == true ? 52 : 110), spacing: CGFloat(design.spacing ?? 10))],
                       spacing: CGFloat(design.spacing ?? 10)) {
                 ForEach(pinned) { pin in
                     tile(pin).buttonStyle(.plain).contextMenu {
@@ -73,18 +73,27 @@ struct HomePins: View {
     }
 
     private func label(_ pin: HomePin) -> some View {
-        HStack(spacing: 10) {
+        let count = pin.media.flatMap { category -> Int? in
+            guard model.mediaLoaded, design.libraryStats != false else { return nil }
+            return model.media.filter { $0.category == category }.count
+        }
+        return HStack(spacing: 10) {
             Image(systemName: pin.symbol).font(.system(size: 22))
                 .foregroundStyle(look?.color(\.accent) ?? appearance.color).frame(width: 28)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pin.title).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                if let category = pin.media, design.libraryStats != false {
-                    Text(model.mediaLoaded ? "\(model.media.filter { $0.category == category }.count)" : "—")
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            if design.compactPins != true {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pin.title).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                    if pin.media != nil, design.libraryStats != false {
+                        Text(count.map { String($0) } ?? "—")
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
             }
-        }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(10).modifier(HomeSurface(look: look))
+        }.frame(maxWidth: .infinity, minHeight: 44, alignment: design.compactPins == true ? .center : .leading)
+            .padding(design.compactPins == true ? 4 : 10).modifier(HomeSurface(look: look))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(pin.title)
+            .accessibilityValue(count.map { String($0) } ?? "")
     }
 
     private var editor: some View {

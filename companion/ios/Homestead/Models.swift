@@ -98,6 +98,7 @@ struct HomeDesign: Codable, Equatable, Sendable {
     var recentFirst: Bool?
     var continueWatching: Bool?
     var recentlyAdded: Bool?
+    var compactPins: Bool?
     var libraryStats: Bool?
     var recentActivity: Bool?
     var relatedItems: Bool?
@@ -118,6 +119,7 @@ struct HomeDesign: Codable, Equatable, Sendable {
         result.recentFirst = recentFirst ?? parent.recentFirst
         result.continueWatching = continueWatching ?? parent.continueWatching
         result.recentlyAdded = recentlyAdded ?? parent.recentlyAdded
+        result.compactPins = compactPins ?? parent.compactPins
         result.libraryStats = libraryStats ?? parent.libraryStats
         result.recentActivity = recentActivity ?? parent.recentActivity
         result.relatedItems = relatedItems ?? parent.relatedItems

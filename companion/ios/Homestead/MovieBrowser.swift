@@ -53,7 +53,7 @@ struct StudioLibraryBrowser: View {
     private var list: Bool { design.layout == "list" }
 
     private var cards: some View {
-        ForEach(Array(items.prefix(limit))) { item in
+        libraryPage(items, limit: $limit) { item in
             NavigationLink(value: item) {
                 MovieTile(item: item, client: model.client, design: design, palette: palette)
                     .frame(width: design.layout == "carousel" ? CGFloat(design.tileSize ?? 140) : nil)
@@ -88,9 +88,6 @@ struct StudioLibraryBrowser: View {
                     let column = GridItem(.adaptive(minimum: width, maximum: design.tileSize == nil ? 150 : width * 1.4), spacing: gap)
                     LazyVGrid(columns: list ? [GridItem(.flexible())] : [column],
                               alignment: .leading, spacing: CGFloat(design.spacing ?? 16)) { cards }
-                }
-                if items.count > limit {
-                    Button("Show more") { limit += 100 }.frame(minHeight: 44)
                 }
                 if items.isEmpty && model.mediaLoaded && model.mediaError == nil {
                     ContentUnavailableView("No matching media", systemImage: "magnifyingglass")
@@ -136,7 +133,7 @@ private struct MovieTile: View {
             design.showOverview != true && design.titleSize == nil {
             MediaPoster(item: item, client: client)
         } else {
-            let caption = item.category == .movies ? MediaPoster.movieCaption(title: item.title, year: item.year)
+            let caption = (item.category == .movies || item.category == .tv) ? MediaPoster.movieCaption(title: item.title, year: item.year)
                 : (title: item.title, year: item.year)
             let layout = list ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
             layout {
@@ -158,5 +155,27 @@ private struct MovieTile: View {
             .padding(palette == nil ? 0 : 8)
             .background { if let palette { Color.clear.modifier(HomeSurface(look: palette)) } }
         }
+    }
+}
+
+// Keep the trigger inside the lazy container, including horizontal carousels.
+@MainActor @ViewBuilder
+func libraryPage<Item: Identifiable, Card: View>(_ items: [Item], limit: Binding<Int>,
+    batch: Int = 100, @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+    let end = limit.wrappedValue
+    let more = items.count > end
+    let next = min(items.count, end + batch)
+    let trigger = more ? items[max(0, end - 12)].id : nil
+    let advance = {
+        if more && limit.wrappedValue == end { limit.wrappedValue = next }
+    }
+    ForEach(items.prefix(end)) { item in
+        card(item).onAppear {
+            if item.id == trigger { advance() }
+        }
+    }
+    if more {
+        ProgressView().controlSize(.small).accessibilityLabel("Loading more items")
+            .id(end).onAppear(perform: advance)
     }
 }

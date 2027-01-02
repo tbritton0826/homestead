@@ -50,12 +50,21 @@ enum LibraryBrowseCatalog {
         let library = category.aliases.compactMap { root[$0] }.first
         for (key, person) in rows(library) {
             let personID = person["id"]?.text ?? key
-            let name = person["name"]?.text ?? person["title"]?.text ?? person["artist"]?.text ?? key
+            let displayName = NativeSearchMapping.text(person, keys: ["displayName", "name", "title", "artist"])
+            let name = displayName.isEmpty ? key : displayName
             let poster = ProfilePresentation.artwork(person, key: "poster")
             let indexedFiles = PlaybackCatalog.files(person)
+            var covers = [String: String]()
+            for file in indexedFiles where !file.playable {
+                let stem = (file.title as NSString).deletingPathExtension.lowercased()
+                if ["cover", "folder", "poster", "album"].contains(stem) {
+                    let parent = directory(file.path)
+                    if covers[parent] == nil { covers[parent] = file.path }
+                }
+            }
             let files = indexedFiles.filter { $0.playable }.map { file -> LibraryPlayable in
                 let parent = directory(file.path)
-                let artwork = indexedFiles.first { !$0.playable && directory($0.path) == parent && ["cover", "folder", "poster", "album"].contains((($0.title as NSString).deletingPathExtension).lowercased()) }?.path ?? poster
+                let artwork = covers[parent] ?? poster
                 return LibraryPlayable(file: file, subtitle: name, poster: artwork)
             }
             result.people.append(LibraryBrowseGroup(id: personID, title: name, poster: poster, files: files))
@@ -79,12 +88,12 @@ enum LibraryBrowseCatalog {
             for (_, video) in rows(person["videos"]) {
                 let metadata = video["metadata"]
                 let artwork = video["thumbnail"]?.text ?? video["thumb"]?.text ?? poster
-                let seriesName = video["series"]?.text ?? video["seriesName"]?.text ?? metadata?["series"]?.text ?? video["playlistTitle"]?.text ?? ""
+                let playlistName = video["playlistTitle"]?.text ?? metadata?["playlist_title"]?.text ?? metadata?["playlistTitle"]?.text ?? ""
+                let seriesName = video["series"]?.text ?? video["seriesName"]?.text ?? metadata?["series"]?.text ?? playlistName
                 let seasonName = video["season"]?.text ?? video["seasonName"]?.text ?? metadata?["season"]?.text ?? "Unsorted"
                 let entries = PlaybackCatalog.files(video).filter(\.video).map { LibraryPlayable(file: $0, subtitle: name, poster: artwork, seriesName: seriesName, seasonName: seasonName) }
                 for entry in entries { enriched[entry.id] = entry }
                 if !seriesName.isEmpty && !["other-videos", "other videos"].contains(seriesName.lowercased()) { series[seriesName, default: []] += entries }
-                let playlistName = video["playlistTitle"]?.text ?? metadata?["playlist_title"]?.text ?? metadata?["playlistTitle"]?.text ?? ""
                 if !playlistName.isEmpty { playlists[playlistName, default: []] += entries }
             }
             let personFiles = files.map { enriched[$0.id] ?? $0 }
@@ -105,5 +114,37 @@ enum LibraryBrowseCatalog {
             // Playback comes only from the current account's index, never a saved path.
             return LibraryBrowseGroup(id: "custom:" + id, title: row["name"]?.text ?? "Collection", poster: row["poster"]?.text ?? matched.first?.poster, files: matched, saved: row)
         }
+    }
+}
+
+extension LibraryBrowseSnapshot {
+    func search(_ query: String, category: MediaCategory) -> [NativeSearchHit] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !terms.isEmpty else { return [] }
+        let prefix = "owned:" + category.rawValue + ":"
+        var hits: [NativeSearchHit] = []
+        func matches(_ value: String) -> Bool {
+            terms.allSatisfy { value.localizedCaseInsensitiveContains($0) }
+        }
+        func appendGroups(_ groups: [LibraryBrowseGroup], _ label: String) {
+            for group in groups {
+                let owner = group.files.first?.subtitle ?? ""
+                let summary = owner == group.title ? "\(group.files.count) items" : owner
+                guard matches(group.title + " " + summary) else { continue }
+                hits.append(NativeSearchHit(id: prefix + label + ":" + group.id, title: group.title,
+                    source: label, summary: summary, mediaFiles: group.files.map(\.file), posterPath: group.poster))
+            }
+        }
+        appendGroups(people, category == .music ? "Music artists" : "YouTube creators")
+        if category == .music { appendGroups(albums, "Albums") }
+        else { appendGroups(series, "YouTube series") }
+        for entry in files {
+            let subtitle = [entry.subtitle, entry.seriesName].filter { !$0.isEmpty }.joined(separator: " · ")
+            guard matches(entry.file.title + " " + subtitle) else { continue }
+            let label = category == .youtube ? "YouTube videos" : (entry.file.audio ? "Songs" : "Music videos")
+            hits.append(NativeSearchHit(id: prefix + "file:" + entry.id, title: entry.file.title,
+                source: label, summary: subtitle, mediaFiles: [entry.file], posterPath: entry.poster))
+        }
+        return hits
     }
 }

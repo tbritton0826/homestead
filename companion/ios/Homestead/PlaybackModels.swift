@@ -20,7 +20,7 @@ struct ContinueCatalog: Sendable {
     func matches(_ history: PlaybackHistory) -> [(ProfileMediaFile, PlaybackPosition)] {
         history.entries.compactMap { key, position -> (ProfileMediaFile, PlaybackPosition)? in
             guard let file = byKey[key], !position.completed, position.position.isFinite,
-                  position.duration.isFinite, position.position > 0, position.position < position.duration else { return nil }
+                  position.duration.isFinite, position.position >= 5, position.position < position.duration else { return nil }
             return (file, position)
         }.sorted { $0.1.updatedAt > $1.1.updatedAt }
     }

@@ -53,7 +53,7 @@ export function useHomeStudio({account, deviceKey, ready, onSave, libraries, lib
       <input aria-label={label} type="range" min={min} max={max} value={current} onChange={e=>(apply || (n=>change(key,n)))(Number(e.target.value))}/></div>;
   }
   const custom = patch => change('look',{...look,theme:'Custom',...patch});
-  function panel(widgets) {
+  function panel(widgets, pins = []) {
     if (!edit) return null;
     const dirty = JSON.stringify(draft)!==JSON.stringify(local ? device : shared);
     return createPortal(<div className="home-appearance-overlay" role="dialog" aria-modal="true" aria-label="Appearance Studio" onClick={close}>
@@ -80,7 +80,7 @@ export function useHomeStudio({account, deviceKey, ready, onSave, libraries, lib
               <button type="button" key={id} aria-pressed={(value.layout||'grid')===id} onClick={()=>change('layout',id)}>{id[0].toUpperCase()+id.slice(1)}</button>)}</div>
             {range('titleSize','Title size',12,24,value.titleSize||15)}
             {[['showTitle','Titles'],['showYear','Release years'],['showOverview','Descriptions']].map(([id,label])=>
-              <div className="hs-line" key={id}><label><input type="checkbox" checked={value[id]??(id==='showTitle'||(id==='showYear'&&library==='movies'))} onChange={e=>change(id,e.target.checked)}/>{label}</label>{inherit(id)}</div>)}
+              <div className="hs-line" key={id}><label><input type="checkbox" checked={value[id]??(id==='showTitle'||(id==='showYear'&&['movies','tv'].includes(library)))} onChange={e=>change(id,e.target.checked)}/>{label}</label>{inherit(id)}</div>)}
             {library!=='books' && <p>Use Banner on a title’s detail page to choose its photo, theme music or trailer.</p>}
             {onAdvanced && <button type="button" className="hs-link" onClick={()=>{
               if (dirty && !window.confirm('Discard this preview and open advanced settings?')) return;
@@ -90,6 +90,19 @@ export function useHomeStudio({account, deviceKey, ready, onSave, libraries, lib
           </>}
           {range('tileSize','Poster width',96,220,value.tileSize||128)}
           {range('spacing','Spacing',6,32,value.spacing||16)}
+          {!library && local && pins.length > 0 && <fieldset className="hs-pin-settings">
+            <legend>Pinned libraries on this device</legend>
+            <label>Display <select value={value.pinLayout || 'default'} onChange={e=>change('pinLayout',e.target.value==='default'?undefined:e.target.value)}>
+              <option value="default">Original dashboard</option>
+              <option value="standard">Standard · icon, name and count</option>
+              <option value="compact">Compact · icons only</option>
+            </select></label>
+            {value.pinLayout && pins.map(pin=><label key={pin.id}>
+              <input type="checkbox" checked={!value.homePins || value.homePins.includes(pin.id)} onChange={e=>{
+                const current=value.homePins ?? pins.map(p=>p.id);
+                change('homePins', e.target.checked ? [...current,pin.id] : current.filter(id=>id!==pin.id));
+              }}/>{pin.label}</label>)}
+          </fieldset>}
           {!library && [{id:'grid',label:'Grid instead of scrolling rows'},{id:'recentFirst',label:'Recently Added before Continue'},...widgets].map(({id,label},i)=>
             <div key={id}>{i===2&&<div className="hs-label">Sections</div>}<div className="hs-line"><label><input type="checkbox" checked={i<2?!!value[id]:value[id]!==false} onChange={e=>change(id,e.target.checked)}/>{label}</label>{inherit(id)}</div></div>)}
           <button className="hs-link" type="button" onClick={()=>setEdit({local,draft:{}})}>{local?'Reset device to account':'Reset account to defaults'}</button>

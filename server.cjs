@@ -21471,7 +21471,7 @@ app.get("/api/activity", homesteadAccess.requireAdmin, (req, res) => {
   const needsAttentionCount = getNeedsAttentionCount(items);
   const activeCount = items.filter((item) => String(item?.status || "") === "processing").length;
   const approvalCount = items.filter((item) => item.activityType === "metadata-approval" && item.status === "needs-attention").length;
-  if (String(req.query?.summary || "") === "1") return res.json({ ok: true, count: items.length, needsAttentionCount, activeCount, approvalCount });
+  if (String(req.query?.summary || "") === "1") return res.json({ ok: true, count: items.length, needsAttentionCount, activeCount, approvalCount, completedCount: items.filter(item => item.status === "completed").length });
   res.json({ ok: true, count: items.length, needsAttentionCount, activeCount, approvalCount, items });
 });
 
@@ -21525,15 +21525,16 @@ app.delete("/api/activity/:activityId", homesteadAccess.requireAdmin, (req, res)
 });
 
 app.post("/api/activity/cleanup-completed", homesteadAccess.requireAdmin, (req, res) => {
+  if (req.homesteadUser?.readOnly) return res.status(403).json({ ok: false, message: "Read-only accounts cannot remove history." });
   try {
     const items = readIntakeCollection(activityDataPath);
     const next = items.filter((item) => String(item?.status || "") !== "completed");
-    writeJsonFile(activityDataPath, next.slice(-2000));
+    if (items.length !== next.length) writeJsonFile(activityDataPath, next);
     const jobItems = activityJobStore.read();
     const role = String(homesteadAccess.accessContext(req)?.user?.role || "").toLowerCase();
     const canManageMetadata = ["owner", "admin"].includes(role);
     const nextJobs = jobItems.filter((item) => String(item?.status || "") !== "completed" || (!canManageMetadata && String(item.activityType || "").startsWith("metadata-")));
-    activityJobStore.write(nextJobs);
+    if (jobItems.length !== nextJobs.length) activityJobStore.write(nextJobs);
     const combined = getActivityItems();
     res.json({ ok: true, removedCount: (items.length - next.length) + (jobItems.length - nextJobs.length), needsAttentionCount: getNeedsAttentionCount(combined), activeCount: combined.filter((item) => item.status === "processing").length });
   } catch (error) {

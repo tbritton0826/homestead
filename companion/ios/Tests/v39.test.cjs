@@ -75,7 +75,7 @@ test('new Inventory files are in the automatic Xcode source group and portable m
   assert.match(manifest, /sources: \["InventoryModels.swift"/);
   for (const file of ['NativeInventoryViews.swift', 'NativeInventoryWizard.swift', 'InventoryBarcodeScanner.swift']) assert(manifest.includes('"' + file + '"'));
   const project = fs.readFileSync(path.join(__dirname, '../Homestead.xcodeproj/project.pbxproj'), 'utf8');
-  assert.equal((project.match(/MARKETING_VERSION = 3\.30;/g) || []).length, 2);
-  assert.equal((project.match(/CURRENT_PROJECT_VERSION = 32;/g) || []).length, 2);
+  assert.equal((project.match(/MARKETING_VERSION = 3\.31;/g) || []).length, 2);
+  assert.equal((project.match(/CURRENT_PROJECT_VERSION = 33;/g) || []).length, 2);
   assert.doesNotMatch(source('InventoryModels.swift'), /case \.null:/, 'IndexValue uses .other for JSON null');
 });

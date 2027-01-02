@@ -250,6 +250,17 @@ struct HomeStudioSheet: View {
                     }
                 }
                 if !studio.isLibrary {
+                    if studio.local {
+                        Section("Pinned libraries on this device") {
+                            Picker("Display", selection: Binding(
+                                get: { studio.effective.compactPins == true },
+                                set: { studio.draft.compactPins = $0 }
+                            )) {
+                                Text("Standard").tag(false)
+                                Text("Compact").tag(true)
+                            }.pickerStyle(.segmented)
+                        }
+                    }
                     Section("Sections") {
                         toggle("Library counts", \.libraryStats)
                         toggle("Continue", \.continueWatching)

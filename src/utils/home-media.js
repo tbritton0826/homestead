@@ -81,16 +81,49 @@ export function createIndexReader(fetcher = fetch) {
   return async () => {
     const id = ++sequence;
     const snapshot = prior;
-    const headers = { 'X-Homestead-Index': '1' };
+    const headers = { 'X-Homestead-Index': '1', 'X-Homestead-Page': 'manifest' };
     if (snapshot) headers['If-None-Match'] = snapshot.tag;
     try {
-      const response = await fetcher('/data/media-index.json', { headers, cache: 'no-store' });
-      const tag = response.headers.get('etag');
-      if (response.status === 304 && snapshot && tag === snapshot.tag) return snapshot.data;
-      if (!response.ok) throw new Error('Index unavailable');
-      const data = await response.json();
-      if (id === sequence) prior = tag?.startsWith('W/"hs1-') ? { tag, data } : null;
-      return data;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await fetcher('/data/media-index.json', { headers, cache: 'no-store' });
+        const tag = response.headers.get('etag');
+        if (response.status === 304 && snapshot && tag === snapshot.tag) return snapshot.data;
+        if (!response.ok) throw new Error('Index unavailable');
+        let data = await response.json();
+        const descriptors = data.indexPages === 1 ? data.descriptors : null;
+        if (descriptors) {
+          const libraries = Object.create(null);
+          let expired = false;
+          for (const [name, spec] of Object.entries(descriptors)) {
+            if (spec.version && snapshot?.descriptors?.[name]?.version === spec.version) {
+              libraries[name] = snapshot.data.libraries[name];
+              continue;
+            }
+            const rows = spec.array ? [] : Object.create(null);
+            for (const page of spec.ids) {
+              if (id !== sequence) return null;
+              const result = await fetcher('/data/media-index.json', {cache:'no-store',
+                headers:{'X-Homestead-Index':'1','X-Homestead-Page':page}});
+              if (result.status === 409) { expired = true; break; }
+              if (!result.ok) throw new Error('Index page unavailable');
+              const records = await result.json();
+              for (const [key, row] of Object.entries(records)) {
+                if (Object.hasOwn(rows,key) || (spec.array && String(rows.length) !== key)) throw new Error('Invalid index page');
+                rows[key] = row;
+              }
+            }
+            if (expired) break;
+            libraries[name] = rows;
+          }
+          if (expired) continue;
+          const root = {...data.root, libraries};
+          for (const name of data.aliases) root[name] = libraries[name];
+          data = root;
+        }
+        if (id === sequence) prior = tag?.startsWith('W/"hs1-') ? { tag, data, descriptors } : null;
+        return data;
+      }
+      throw new Error('Library changed during refresh');
     } catch {
       if (id === sequence) prior = null;
       return null;

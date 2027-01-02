@@ -54,11 +54,17 @@ test('One resume list excludes unopened, finished, unavailable, disabled and pri
     book: { type: 'book', id: 'b', percentage: 0.2, location: 'cfi', updatedAt: '2026-10-21' },
     music: { type: 'music', path: '/music/track.mp3', artist: 'Artist', currentTime: 10, duration: 100 },
     audio: { type: 'audiobook', bookId: 'b', path: '/books/audio.mp3', currentTime: 5, duration: 100 },
-    yt: { type: 'youtube', id: 'v', currentTime: 2, duration: 100 },
+    yt: { type: 'youtube', id: 'v', currentTime: 5, duration: 100 },
     empty: { type: 'movie', id: 'm', currentTime: 0, duration: 100 },
     private: { type: 'adult', title: 'PRIVATE TITLE', currentTime: 10 },
     orphan: { type: 'movie', id: 'removed', title: 'PRIVATE TITLE', currentTime: 10 },
   };
+  const catalog = homeCatalog(index, creators, enabled);
+  for (const sample of [progress.first, progress.tv, progress.yt, progress.audio, progress.music]) {
+    const early = Object.freeze({...sample, currentTime:4.99});
+    assert.equal(homeProgress(catalog, {sample:early}).length, 0);
+    assert.equal(homeProgress(catalog, {sample:{...early, currentTime:5}}).length, 1);
+  }
   const resume = homeProgress(homeCatalog(index, creators, enabled), progress);
   assert.equal(resume.filter((item) => item.type === 'movie').length, 1);
   assert.equal(resume.find((item) => item.type === 'movie').progress, 40);
@@ -70,7 +76,7 @@ test('One resume list excludes unopened, finished, unavailable, disabled and pri
   assert.equal(homeProgress([], {}, orders, []).length, 0);
   assert.equal(homeProgress(homeCatalog(index, creators, enabled), {}, orders, ['saved'])[0].progress, 20);
   const episodes = homeCatalog({ libraries: { tv: { t: { id: 't', name: 'Series', files: [{ type: 'video', name: 'S01E01.mkv', path: '/tv/first.mkv' }, { type: 'video', name: 'S01E02.mkv', path: '/tv/second.mkv' }] } } } }, [], { tvshows: true });
-  assert.equal(homeProgress(episodes, { t: { type: 'tv', showId: 't', title: 'Series', path: '/tv/second.mkv', currentTime: 2, duration: 100 } })[0].episodePill, 'S01 E02');
+  assert.equal(homeProgress(episodes, { t: { type: 'tv', showId: 't', title: 'Series', path: '/tv/second.mkv', currentTime: 5, duration: 100 } })[0].episodePill, 'S01 E02');
 });
 
 test('Related titles use owned public metadata, including recently completed viewing, without network queries', async () => {

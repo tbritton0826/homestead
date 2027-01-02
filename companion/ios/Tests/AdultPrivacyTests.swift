@@ -49,6 +49,12 @@ final class AdultPrivacyTests: XCTestCase {
         var history = visible.byKey.mapValues { _ in active }
         history["unknown"] = active
         XCTAssertEqual(hidden.matches(PlaybackHistory(ok: true, userId: "test", entries: history)).count, 1)
+        for seconds in [4.99, 5.0] {
+            let entry = PlaybackPosition(position: seconds, duration: 100, completed: false, updatedAt: "test")
+            let rows = hidden.matches(PlaybackHistory(ok: true, userId: "test", entries: history.mapValues { _ in entry }))
+            XCTAssertEqual(rows.count, seconds < 5 ? 0 : 1)
+            XCTAssertEqual(entry.resume, seconds)
+        }
         let done = PlaybackPosition(position: 99, duration: 100, completed: true, updatedAt: "2026-12-30")
         XCTAssertTrue(visible.matches(PlaybackHistory(ok: true, userId: "test", entries: history.mapValues { _ in done })).isEmpty)
     }

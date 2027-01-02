@@ -7,13 +7,8 @@ function mobileIndex(filtered, known = '') {
   const have = new Set(known.split(',').slice(0, 96));
   const versions = Object.create(null);
   const changed = [];
-  const unused = new Set(['parsed', 'metadataCandidates', 'metadataFieldSources',
-    'lastScannedAt', 'modifiedAt', 'sourcePaths']);
   for (const [name, rows] of Object.entries(filtered.libraries)) {
-    const json = JSON.stringify(rows, function project(key, value) {
-      if (unused.has(key) && (this.sourcePath || this.folderPath || this.files || this.path)) return undefined;
-      return value;
-    });
+    const json = JSON.stringify(rows, project);
     const version = digest(JSON.stringify(name) + json);
     versions[name] = version;
     if (!have.has(version)) changed.push(JSON.stringify(name) + ':' + json);
@@ -24,4 +19,11 @@ function mobileIndex(filtered, known = '') {
     body: '{"versions":' + manifest + ',"libraries":{' + changed.join(',') + '}}'
   };
 }
-module.exports = { mobileIndex };
+
+const unused = new Set(['parsed', 'metadataCandidates', 'metadataFieldSources',
+    'lastScannedAt', 'modifiedAt', 'sourcePaths']);
+function project(key, value) {
+  if (unused.has(key) && (this.sourcePath || this.folderPath || this.files || this.path)) return undefined;
+  return value;
+}
+module.exports = { mobileIndex, project };

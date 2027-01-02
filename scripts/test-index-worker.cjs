@@ -90,3 +90,52 @@ test('worker rechecks permissions on every request, preserves live edits and rec
   fs.writeFileSync(file,'{}');
   assert.equal((await (await read('movies',{'x-homestead-index':'0'})).json()).liveProfilesAt.length,24);
 });
+
+test('web and mobile pages are scoped, bounded, revalidated and discarded on index replacement', async t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hs-pages-'));
+  const file=path.join(dir,'media-index.json');
+  const movies=Object.fromEntries(Array.from({length:10000},(_,i)=>['m'+i,{title:'Movie '+i,path:'/movie/'+i,parsed:'x'.repeat(240)}]));
+  const save=()=>fs.writeFileSync(file,JSON.stringify({libraries:{movies,music:{a:{name:'Artist'}}}}));
+  save();
+  const app=express();
+  app.get('/index',createIndexHandler({dataDir:dir,readSetupConfig:()=>({}),policy:req=>({
+    access:{user:{}},enabled:[],allowed:req.headers.restricted ? ['music'] : ['movies','music']
+  })}));
+  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});
+  t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})});
+  const url='http://127.0.0.1:'+server.address().port+'/index';
+  const page=(key,extra={})=>fetch(url,{headers:{'x-homestead-index':'2','x-homestead-page':key,...extra}});
+  const first=await page('manifest');
+  const manifest=await first.json();
+  const ids=manifest.descriptors.movies.ids;
+  assert.equal(ids.length,84);
+  const rows=await (await page(ids[0])).json();
+  assert.equal(Object.keys(rows).length,120);
+  assert.equal(rows.m0.parsed,undefined);
+  assert.equal((await page(ids[0],{restricted:'yes'})).status,409);
+  assert.equal((await page('manifest',{'if-none-match':first.headers.get('etag')})).status,304);
+  const {createIndexReader}=await import('../src/utils/home-media.js');
+  let requests=0, biggest=0, expire=false;
+  const read=createIndexReader(async (_,opts)=>{
+    requests++;
+    if(expire && opts.headers['X-Homestead-Page']!=='manifest'){expire=false;return new Response(null,{status:409});}
+    const res=await fetch(url,opts);
+    if(!res.ok)return res;
+    const bytes=await res.arrayBuffer();
+    biggest=Math.max(bytes.byteLength,biggest);
+    return new Response(bytes,{headers:res.headers});
+  });
+  const original=await read();
+  assert.deepEqual({...original.libraries.movies},movies);
+  assert.ok(biggest<100000);
+  t.diagnostic('Source '+fs.statSync(file).size+' bytes, largest web response '+biggest+' bytes');
+  requests=0;
+  assert.equal(await read(),original);
+  assert.equal(requests,1);
+  movies.m0.title='Edited'; save();
+  assert.equal((await page(ids[0])).status,409);
+  expire=true;
+  const edited=await read();
+  assert.equal(edited.libraries.movies.m0.title,'Edited');
+  assert.equal(edited.libraries.music,original.libraries.music);
+});

@@ -12,9 +12,19 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertEqual(result.albums.count, 2)
         XCTAssertEqual(result.files.first { $0.file.title == "One" }?.poster, "/media/music/Artist/First/cover.jpg")
     }
+    func testGlobalSongSearchUsesEmbeddedTitleAndArtist() throws {
+        let index = try value(#"{"music":{"artist":{"name":"Sky","files":[{"path":"/media/music/Sky/01.mp3","name":"01.mp3","metadata":{"title":"Blue River"}}]}}}"#)
+        let music = LibraryBrowseCatalog.build(index: index, category: .music)
+        let songs = music.search("sky river", category: .music).filter { $0.source == "Songs" }
+        XCTAssertEqual(songs.map(\.title), ["Blue River"])
+        XCTAssertEqual(songs.first?.mediaFiles.first?.path, "/media/music/Sky/01.mp3")
+    }
     func testSameSeriesTitleRemainsScopedToCreatorAndCustomGroupsUseAuthorizedPathsOnly() throws {
         let index = try value(#"{"youtube":{"a":{"name":"A","videos":[{"title":"Episode 1","path":"/media/youtube/A/one.mp4","series":"Same game"}]},"b":{"name":"B","videos":[{"title":"Episode 2","path":"/media/youtube/B/two.mp4","series":"Same game"}]}}}"#)
         let result = LibraryBrowseCatalog.build(index: index, category: .youtube)
+        let hits = result.search("Same game", category: .youtube)
+        XCTAssertEqual(hits.filter { $0.source == "YouTube series" }.count, 2)
+        XCTAssertEqual(hits.filter { $0.source == "YouTube videos" }.count, 2)
         XCTAssertEqual(result.series.count, 2)
         XCTAssertEqual(Set(result.series.map(\.id)).count, 2)
         let custom = try value(#"[{"id":"manual","name":"My series","library":"youtube","libraryTab":"series","items":[{"sourceId":"/media/youtube/B/two.mp4"},{"sourceId":"missing","sourcePath":"/media/private/guessed.mp4"},{"sourceId":"/media/youtube/A/one.mp4"}]}]"#)

@@ -32,7 +32,7 @@ struct AdultLibraryView: View {
                         description: Text("No items are available in this sublibrary."))
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 10)], spacing: 16) {
-                ForEach(Array(records.prefix(limit))) { record in
+                libraryPage(records, limit: $limit) { record in
                     if selected == .adultVideos, let file = record.mediaFiles.first {
                         Button { viewing = file } label: {
                             PosterTile(title: record.title, subtitle: record.summary, path: record.posterPath, symbol: "film", client: client)
@@ -41,7 +41,6 @@ struct AdultLibraryView: View {
                         AdultProfileGridCard(record: record, client: client, loosePhotos: selected == .adultPhotos, showPosterMetadata: $showPosterMetadata)
                     }
                 } }
-                if records.count > limit { Button("Show more") { limit += 100 } }
             }.padding().frame(maxWidth: 1100).frame(maxWidth: .infinity) }.homesteadCanvas()
                 .homesteadLoading(busy || looseBusy, message: "Loading Adult…")
                 .toolbar(.hidden, for: .navigationBar)
