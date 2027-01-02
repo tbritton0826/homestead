@@ -127,6 +127,10 @@ private final class NativeSearchModel {
     var issues: [String] = []
     var loading = false
     private var generation = UUID()
+    // Reuse the authorized YouTube snapshot only within this search session.
+    @ObservationIgnored private weak var cachedClient: HomesteadClient?
+    @ObservationIgnored private var youtubeSnapshot: LibraryBrowseSnapshot?
+    @ObservationIgnored private var cachedUser = ""
 
     func run(_ input: String, client: HomesteadClient?, adultHidden: Bool, hiddenPlugins: Set<String>?, ownedItems: [MediaItem]) async {
         let token = UUID()
@@ -160,6 +164,14 @@ private final class NativeSearchModel {
                 try Task.checkCancellation()
                 guard token == generation else { return }
                 let libraries = index["libraries"]?.fields ?? [:]
+                if allowed("music") {
+                    let music = await Task.detached(priority: .userInitiated) {
+                        LibraryBrowseCatalog.build(index: index, category: .music).search(query, category: .music)
+                    }.value
+                    try Task.checkCancellation()
+                    guard token == generation else { return }
+                    hits += music
+                }
                 var ownedByIdentity: [String: MediaItem] = [:]
                 for item in ownedItems {
                     for identity in item.identities { ownedByIdentity[item.category.rawValue + ":" + identity] = item }
@@ -178,7 +190,7 @@ private final class NativeSearchModel {
                     }
                 }
                 for (library, collection) in libraries.sorted(by: { $0.key < $1.key }) where allowed(library) {
-                    if ["books", "audiobooks"].contains(library) { continue }
+                    if ["books", "audiobooks", "music", "musicArtists", "youtube", "youtubeCreators"].contains(library) { continue }
                     let rows = collection.fields.isEmpty
                         ? collection.list.enumerated().map { (String($0.offset), $0.element) }
                         : collection.fields.sorted(by: { $0.key < $1.key }).map { ($0.key, $0.value) }
@@ -205,6 +217,27 @@ private final class NativeSearchModel {
                 }
             } catch { try report(error, source: "Library", token: token) }
 
+            if allowed("youtube") {
+                do {
+                    let account = user?["id"]?.text ?? "local"
+                    if cachedClient !== client || cachedUser != account || youtubeSnapshot == nil {
+                        let index: IndexValue = try await client.request("youtube-index.json", timeout: 12)
+                        let root = IndexValue.object(["youtube": index["creators"] ?? .object([:])])
+                        var snapshot = await Task.detached(priority: .userInitiated) {
+                            LibraryBrowseCatalog.build(index: root, category: .youtube)
+                        }.value
+                        let saved: IndexValue? = try? await client.request("api/collections/custom", timeout: 6)
+                        try Task.checkCancellation()
+                        guard token == generation else { return }
+                        snapshot.series += LibraryBrowseCatalog.custom(saved?["collections"]?.list ?? [],
+                            category: .youtube, tab: .series, files: snapshot.files.filter { $0.file.video })
+                        cachedClient = client
+                        cachedUser = account
+                        youtubeSnapshot = snapshot
+                    }
+                    hits += youtubeSnapshot?.search(query, category: .youtube) ?? []
+                } catch { try report(error, source: "YouTube library", token: token) }
+            } else { youtubeSnapshot = nil }
             let recipesAllowed = config["enabledLibraries"]?["family"]?.flag == true &&
                 (unrestricted || permissions.contains("family") || permissions.contains("recipes"))
             if recipesAllowed && config["familySublibraries"]?["recipes"]?.flag != false {

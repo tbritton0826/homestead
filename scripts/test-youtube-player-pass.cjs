@@ -23,12 +23,13 @@ assert.match(app, /function HomesteadVideoPlayerOverlay/, "Shared global video p
 assert.doesNotMatch(app.slice(app.indexOf("function YouTubeCreatorDetail"), app.indexOf("function PhotosPage")), /youtube-player-icon-button/, "Duplicate YouTube fullscreen button returned");
 assert.match(app, /\{hasMembership \? "✓" : "＋"\}/, "Membership buttons must show current state");
 assert.match(app, /\{ id: "collection-display", label: "Sort \/ Filter", icon: "⇅" \}/, "Collection sort and filter header action is missing");
-assert.match(app, /\{ id: "collection-manage", label: "Manage", icon: "⋯" \}/, "Collection management header action is missing");
+assert.match(app, /\{ id: "collection-edit", label: "Edit Collection", icon: "✎" \}/, "Collection editing header action is missing");
+assert.match(app, /action === "collection-edit"/, "Collection editing has no action handler");
 
 assert.match(server, /\/api\/youtube\/channel\/:channelId\/metadata/, "Channel metadata API is missing");
 assert.match(server, /function buildYouTubeClientIndex/, "YouTube index response must enrich raw scanner records");
 assert.match(server, /\/api\/youtube\/series\/:seriesId\/poster/, "Series artwork API is missing");
-assert.match(server, /\["movies", "tv", "books", "youtube"\]/, "YouTube collection persistence is missing");
+assert.match(server, /\["movies", "tv", "books", "youtube", "music"\]\.includes\(requestedLibrary\)/, "YouTube collection persistence is missing");
 assert.match(css, /\.homestead-global-player-card/, "Global player styling is missing");
 assert.match(css, /\.collection-ribbon-overlay/, "Collection overlay styling is missing");
 

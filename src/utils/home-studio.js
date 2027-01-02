@@ -14,6 +14,8 @@ export function cleanHome(value) {
   const result = {};
   if (!value || typeof value !== 'object') return result;
   for (const key of homeSwitches) if (typeof value[key] === 'boolean') result[key] = value[key];
+  if (['standard','compact'].includes(value.pinLayout)) result.pinLayout=value.pinLayout;
+  if (Array.isArray(value.homePins)) result.homePins=[...new Set(value.homePins.filter(id=>['movies','tv','books','music','youtube','photos'].includes(id)))];
   if (['grid','list','carousel'].includes(value.layout)) result.layout=value.layout;
   for (const [key,min,max] of [['titleSize',12,24],['tileSize',96,220],['spacing',6,32]]) {
     if (Number.isFinite(value[key])) result[key] = Math.min(max,Math.max(min,Math.round(value[key])));

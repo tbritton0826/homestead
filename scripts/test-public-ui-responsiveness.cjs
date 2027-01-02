@@ -44,7 +44,7 @@ async function run() {
   const gridCode=await transformWithOxc(gridSource,'grid.jsx',{jsx:{runtime:'classic'}});
   let state, refIndex=0, effects=[],layouts=[],listeners={},scrolls=[],frames=[];
   const scroller={scrollTop:0,scrollHeight:2000,clientHeight:600,getBoundingClientRect:()=>({top:0}),scrollTo:value=>scrolls.push(value)};
-  const refs=[{current:{closest:()=>scroller,querySelectorAll:()=>[{dataset:{alphaLetter:'Z'},closest:()=>scroller,getBoundingClientRect:()=>({top:2000})}]}},{current:{}},{current:null},{current:null}];
+  const refs=[{current:{closest:()=>scroller,querySelectorAll:()=>[{dataset:{alphaLetter:'Z'},closest:()=>scroller,getBoundingClientRect:()=>({top:2000})}]}},{current:{}},{current:null},{current:null},{current:null}];
   let intersection, disconnected=0, observedRoot;
   class Observer {constructor(callback,options){intersection=callback;observedRoot=options.root;assert.equal(options.root,scroller.scrollHeight>scroller.clientHeight?scroller:null)} observe(){} disconnect(){disconnected++}}
   const context={React,IntersectionObserver:Observer,requestAnimationFrame:fn=>(frames.push(fn),frames.length),cancelAnimationFrame:()=>{},window:{addEventListener:(name,fn)=>{listeners[name]=fn},removeEventListener:(name)=>delete listeners[name]},
@@ -58,13 +58,32 @@ async function run() {
   const render=(updates={})=>{cleanups.forEach(fn=>fn?.());cleanups=[];effects=[];layouts=[];refIndex=0;const result=Grid({...props,...updates});layouts.forEach(fn=>fn());cleanups=effects.map(fn=>fn());return result;};
   let tree=render();assert.equal(tree.props.children[0].props.children.length,120); assert.equal(cardCalls,120, "offscreen card construction must be bounded as well as DOM mounting");
   scroller.scrollHeight=600;tree=render();assert.equal(observedRoot,null,'mobile uses the viewport rather than its content-sized main');scroller.scrollHeight=2000;
-  intersection([{isIntersecting:true}]);tree=render();assert.equal(tree.props.children[0].props.children.length,240,'scroll loads one batch');
+  const obsoleteObserver=intersection;
+  const priorCalls=cardCalls;
+  intersection([{isIntersecting:true}]);intersection([{isIntersecting:true}]);tree=render();
+  assert.equal(cardCalls-priorCalls,120,'only appended cards are constructed');
+  obsoleteObserver([{isIntersecting:true}]);assert.equal(state.limit,240);
+  scroller.scrollTop=850;
+  tree.props.children[0].props.onClickCapture();
+  state=null;scroller.scrollTop=0;tree=render();
+  assert.equal(scroller.scrollTop,850,'detail return restores depth');
+  scroller.scrollTop=0;assert.equal(tree.props.children[0].props.children.length,240,'scroll loads one batch');
   tree=render({items:items.map(item=>({...item,title:item.title+' updated'}))});assert.equal(tree.props.children[0].props.children.length,240,'equivalent new objects keep expanded cards while showing updated metadata');
   tree=render(); listeners['homestead-alpha-reveal']({detail:{libraryId:'other',letter:'Z'}});assert.equal(state.limit,240);
   listeners['homestead-alpha-reveal']({detail:{libraryId:'movies',letter:'Z'}});tree=render();assert.equal(tree.props.children[0].props.children.length,360,'distant jumps mount only one batch per frame');frames.at(-1)();tree=render();assert.equal(tree.props.children[0].props.children.length,400);assert.equal(scrolls.at(-1).top,1904,'jump waits for the requested card to render');
   state.limit=240;tree=render();listeners['homestead-alpha-reveal']({detail:{libraryId:'movies',letter:'Z'}});tree=render();const pendingJump=frames.at(-1);listeners['homestead-alpha-reveal']({detail:{libraryId:'movies',letter:'A'}});pendingJump();assert.equal(state.limit,360,'a newer visible-letter jump cancels the pending distant jump');
   tree=render({items:items.slice().reverse()});assert.equal(tree.props.children[0].props.children.length,120,'sort uses the new first batch immediately');assert.equal(tree.props.children[0].props.children[0].props.children,'399');
   tree=render({items:items.filter(item=>Number(item.id)<5)});assert.equal(tree.props.children[0].props.children.length,5);assert.equal(tree.props.children[1],false,'filtered totals do not require more cards');
+  const large=Array.from({length:10000},(_,id)=>({id,title:String(id)}));
+  tree=render({items:large});
+  while(state.limit<large.length){
+    const before=state.limit;
+    intersection([{isIntersecting:true}]);intersection([{isIntersecting:true}]);
+    assert.equal(state.limit,Math.min(before+120,large.length));
+    tree=render({items:large});
+  }
+  assert.equal(tree.props.children[1],false);
+  assert.equal(new Set(tree.props.children[0].props.children.map(row=>row.key)).size,10000);
   cleanups.forEach(fn=>fn?.());assert(disconnected>0);
 
   // Execute the actual memoized search declarations, including permission/source dependencies.
@@ -96,13 +115,27 @@ async function run() {
   const searchSource=app.slice(start,end).replace(/\r\n/g,'\n');assert(end>start);
   let memos=[],memoIndex=0,artworkCalls=0;
   const index={libraries:{movies:{one:{id:'one',name:'First Movie'}},tv:{two:{id:'two',name:'Second Show'}}}};
-  const sandbox={searchOpen:true,searchText:'first',mediaIndex:index,searchMetadataMatches:{},inventorySearchItems:[],pluginSearchResults:[],people:[],performers:[],celebrities:[],canSearchMovies:true,canSearchTv:true,canSearchBooks:false,canSearchMusic:false,canSearchYoutube:false,canSearchAdult:false,getOwnedStatus:()=> 'owned',buildOwnedSearchArtwork:()=>{artworkCalls++;return {poster:'poster.jpg'}},getProfilePosterCandidates:()=>[],normalizePosterCandidate:()=>'',
+  const sandbox={...await import('../src/utils/library-search.js'),youtubeIndex:null,
+    getHomesteadMetadataMatchFromIndex:()=>null,cleanMusicTrackTitle:name=>name,buildYouTubeSeriesCatalog:()=>[],
+    searchOpen:true,searchText:'first',mediaIndex:index,searchMetadataMatches:{},inventorySearchItems:[],pluginSearchResults:[],people:[],performers:[],celebrities:[],canSearchMovies:true,canSearchTv:true,canSearchBooks:false,canSearchMusic:false,canSearchYoutube:false,canSearchAdult:false,getOwnedStatus:()=> 'owned',buildOwnedSearchArtwork:()=>{artworkCalls++;return {poster:'poster.jpg'}},getProfilePosterCandidates:()=>[],normalizePosterCandidate:()=>'',
     useMemo:(fn,deps)=>{const i=memoIndex++;if(!memos[i]||deps.some((dep,j)=>!Object.is(dep,memos[i].deps[j])))memos[i]={deps,value:fn()};return memos[i].value}};
   const search=()=>{memoIndex=0;return vm.runInNewContext('(function(){'+searchSource+';return searchResults;})()',sandbox)};
   assert.equal(search()[0].id,'one');assert.equal(artworkCalls,2);
   sandbox.searchText='second';assert.equal(search()[0].id,'two');assert.equal(artworkCalls,2,'typing reuses artwork and normalized records');
   sandbox.canSearchTv=false;assert.equal(search().length,0,'permission changes invalidate the corpus');
   sandbox.mediaIndex={libraries:{movies:{three:{id:'three',name:'Second New Movie'}}}};assert.equal(search()[0].id,'three','metadata/source updates invalidate the corpus');
+  sandbox.searchText='dawn';
+  sandbox.youtubeIndex={creators:{a:{id:'a',name:'Birds',videos:[{title:'Dawn chorus',path:'/dawn.mp4'}]}}};
+  sandbox.mediaIndex={libraries:{music:{b:{name:'Sky',files:[{type:'audio',path:'/01.mp3',tags:{title:'Dawn light'}}]}}}};
+  assert.equal(search().length,0,'disabled sources stay out of search');
+  sandbox.canSearchMusic=true;
+  assert.equal(search()[0].trackPath,'/01.mp3');
+  sandbox.canSearchYoutube=true;
+  assert.equal(search().length,2);
+  sandbox.searchText='chorus';
+  assert.equal(search()[0].videoPath,'/dawn.mp4');
+  sandbox.canSearchYoutube=false;
+  assert.equal(search().length,0);
   sandbox.searchText='';assert.equal(search().length,0);
   console.log('Public UI live preview/release/idle/Reset timers, safe poster fallback, grid batches/alpha/sort/filters, and search cache invalidation: PASSED');
 }

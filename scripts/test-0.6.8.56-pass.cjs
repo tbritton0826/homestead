@@ -10,7 +10,7 @@ const server = fs.readFileSync(path.join(root, "server.cjs"), "utf8");
 const metadataSource = fs.readFileSync(path.join(root, "scripts", "metadata", "fetch-adult-metadata.cjs"), "utf8");
 const pkg = require(path.join(root, "package.json"));
 
-assert.equal(pkg.version, "0.6.8.76");
+assert.equal(pkg.version, "0.6.8.77");
 
 // Person details paint from the search result immediately. Slow, optional
 // credit providers complete independently through a bounded cached endpoint.

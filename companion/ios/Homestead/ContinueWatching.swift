@@ -36,7 +36,8 @@ struct ContinueWatching: View {
                         Button { viewing = file } label: {
                             VStack(alignment: .leading) {
                                 let item = media.first { $0.files.contains { $0.path == file.path } }
-                                PosterTile(title: item?.title ?? file.title, subtitle: "", path: item?.poster ?? artworkByFile[file.path],
+                                let title = MediaPoster.movieCaption(title: item?.title ?? file.title, year: item?.year ?? "").title
+                                PosterTile(title: title, subtitle: "", path: item?.poster ?? artworkByFile[file.path],
                                            symbol: file.audio ? "headphones" : "play.rectangle", client: client)
                                 ProgressView(value: position.position, total: max(position.duration, 1))
                                 Text(PlaybackPresentation.time(position.position) + " / " + PlaybackPresentation.time(position.duration)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)

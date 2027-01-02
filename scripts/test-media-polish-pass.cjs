@@ -92,12 +92,17 @@ async function run() {
 
   const readerSource = source('function BookReader(', 'function cleanMusicTrackTitle(');
   const readerCode = await transformWithOxc(readerSource, 'reader.jsx', { jsx: { runtime: 'classic' } });
-  const effects = [], order = [];
-  const mockBook = { ready: Promise.resolve(), locations: { generate() { order.push('index'); return new Promise(() => {}); } }, renderTo() { return { display: async () => { order.push('display'); }, on() {}, destroy() {} }; }, destroy() {} };
-  const Reader = vm.runInNewContext(readerCode.code + '; BookReader', { React, useDialogFocus() {}, useRef: () => ({ current: {} }), useState: () => ['', () => {}], useEffect: (fn) => effects.push(fn), getPlayableMediaUrl: () => '/api/file?path=book.epub', getWatchProgress: () => ({}), loadEpub: async () => ({ default: () => mockBook }), saveWatchProgress() {}, window: { addEventListener() {}, removeEventListener() {} } });
+  const effects = [], order = [], listeners = {};
+  const mockBook = { ready: Promise.resolve(), locations: { generate() { order.push('index'); return new Promise(() => {}); } }, renderTo() { return { display: async () => { order.push('display'); }, on(key,fn) { listeners[key]=fn; }, off(key) { delete listeners[key]; }, next(){order.push('next');}, prev(){order.push('prev');}, destroy() {} }; }, destroy() {} };
+  const Reader = vm.runInNewContext(readerCode.code + '; BookReader', { ...await import('../src/utils/epub-swipe.js'), React, useDialogFocus() {}, useRef: () => ({ current: {} }), useState: () => ['', () => {}], useEffect: (fn) => effects.push(fn), getPlayableMediaUrl: () => '/api/file?path=book.epub', getWatchProgress: () => ({}), loadEpub: async () => ({ default: () => mockBook }), saveWatchProgress() {}, window: { addEventListener() {}, removeEventListener() {} } });
   const readerHtml = renderToStaticMarkup(Reader({ compact: true, file: { path: 'book.epub', name: 'book.epub' }, book: { id: 'book', title: 'Book' }, onClose() {} }));
   assert(readerHtml.includes('book-reader-inline')); assert(!readerHtml.includes('book-reader-overlay')); assert(readerHtml.includes('Turn pages as you listen'));
-  const cleanup = effects[0](); await new Promise((resolve) => setImmediate(resolve)); assert.deepEqual(order, ['display', 'index'], 'reader must not wait for all locations before opening'); cleanup();
+  const cleanup = effects[0](); await new Promise((resolve) => setImmediate(resolve)); assert.deepEqual(order, ['display', 'index'], 'reader must not wait for all locations before opening');
+  listeners.touchstart({touches:[{clientX:180, clientY:30}]});
+  listeners.touchend({touches:[],changedTouches:[{clientX:20,clientY:34}]});
+  assert.equal(order.at(-1),'next');
+  cleanup();
+  assert.equal(listeners.touchend,undefined);
   assert(app.includes('readAlongBook: { id: book.id')); assert(app.includes('queuedTrack.chapterTitle'));
   assert(app.includes('disabled={selectedDiscoveredArtist.localOnly}'));
   const home = source('function HomePage(', 'function cleanDashboardMediaTitle');

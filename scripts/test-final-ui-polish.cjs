@@ -187,6 +187,9 @@ test('movie cards separate release dates and preserve numeric titles', async () 
     assert.deepEqual(movieCaption({ title: title + ' (2015)', year: 2015 }), { title, year: '2015' });
     assert.deepEqual(movieCaption({ title, year: '' }), { title, year: '' });
   }
+  const show = Object.freeze({ title: '1923 [2022]', year: '2022' });
+  assert.deepEqual(movieCaption(show), { title: '1923', year:'2022' });
+  assert.deepEqual(movieCaption({title:'Series (1994)', year:'2020'}), {title:'Series (1994)', year:'2020'});
   assert.deepEqual(movieCaption({ title: 'Next (2007)' }), { title: 'Next', year: '2007' });
 });
 

@@ -379,7 +379,7 @@ struct NativeMediaViewer: View {
         }
     }
     private func audioControls(compact: Bool) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: compact ? 4 : 10) {
             NativeAudioPlayer(session: playback, file: active, title: mediaTitle, artwork: artwork, client: client, compact: compact,
                               previous: queueIndex.map { $0 > 0 } == true ? { changeTrack(-1) } : nil,
                               next: queueIndex.map { $0 + 1 < queue.count } == true ? { changeTrack(1) } : nil)
@@ -387,7 +387,7 @@ struct NativeMediaViewer: View {
                 Button { showReadAlong.toggle() } label: { Label(showReadAlong ? "Close Read Along" : "Read Along", systemImage: "book") }
                     .buttonStyle(.bordered).controlSize(.small)
             }
-        }.padding(.horizontal, 16)
+        }.padding(.horizontal, compact ? 10 : 16)
     }
 }
 

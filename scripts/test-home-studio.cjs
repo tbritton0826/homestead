@@ -60,3 +60,12 @@ test('The ribbon owns the library paintbrush and settings retain filters and dia
     assert.ok(app.includes('useLibraryStudio(studioOptions, "'+library+'"'));
   }
 });
+
+test('Home pin display survives a device roundtrip and drops unknown targets', async () => {
+  const {cleanHome} = await import('../src/utils/home-studio.js');
+  const device = cleanHome({pinLayout:'compact',homePins:['tv','tv','unknown','movies']});
+  assert.deepEqual(device, {pinLayout:'compact',homePins:['tv','movies']});
+  assert.deepEqual(cleanHome(JSON.parse(JSON.stringify(device))),device);
+  assert.deepEqual(cleanHome({pinLayout:'standard'}), {pinLayout:'standard'});
+  assert.deepEqual(cleanHome({pinLayout:'unknown'}), {});
+});

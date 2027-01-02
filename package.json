@@ -1,7 +1,7 @@
 {
   "name": "homestead",
   "private": true,
-  "version": "0.6.8.76",
+  "version": "0.6.8.77",
   "type": "module",
   "scripts": {
     "test:tv-episodes": "node --test scripts/test-tv-episodes.cjs",
@@ -50,7 +50,7 @@
     "test:v317-browser": "node scripts/verify-v317-browser.mjs",
     "test:v318": "node --test scripts/test-v318.cjs",
     "test:windows-setup": "node scripts/test-setup-storage.cjs && node scripts/test-windows-setup-pass.cjs",
-    "test:server-content": "node scripts/test-request-evidence.cjs && node --test scripts/test-server-content-pass.cjs scripts/test-media-management.cjs && node scripts/test-request-collections-pass.cjs",
+    "test:server-content": "node scripts/test-request-evidence.cjs && node --test scripts/test-server-content-pass.cjs scripts/test-media-management.cjs scripts/test-activity-refresh.cjs scripts/test-reader-search.cjs && node scripts/test-request-collections-pass.cjs",
     "test:final-ui-polish": "node --test scripts/test-final-ui-polish.cjs"
   },
   "dependencies": {

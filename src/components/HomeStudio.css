@@ -131,3 +131,12 @@
 .main .episodes-grid .episode-card:is(:focus-visible,:hover) {outline:2px solid var(--accent,#978cff);outline-offset:2px}
 .main .episodes-grid .episode-info {padding:12px;text-align:left;line-height:1.4}
 @media(pointer:coarse){.main .tv-actions[data-compact] button{min-height:44px}}
+
+.hs-pin-settings { display:grid; gap:.65rem; border:1px solid currentColor; border-radius:12px; padding:1rem; min-width:0 }
+.hs-pin-settings label { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap }
+.hs-pin-settings select { max-width:100%; padding:.45rem }
+.home-pins { display:flex; flex-wrap:wrap; gap:.65rem; margin-block:.75rem }
+.home-pins .secondary-button { display:flex; gap:.6rem; align-items:center; min-height:46px; min-width:46px; justify-content:center }
+.home-pins .secondary-button span { font-size:1.25rem }
+.home-pins small { font-variant-numeric:tabular-nums }
+.home-pins[data-layout="compact"] .secondary-button { padding:.55rem }

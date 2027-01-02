@@ -283,14 +283,11 @@ private struct MediaLibrary: View {
                             }.buttonStyle(.plain)
                             Text("\(filtered.count) items").font(.subheadline).foregroundStyle(.secondary)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 150), spacing: 10)], alignment: .leading, spacing: 16) {
-                                ForEach(Array(filtered.prefix(limit))) { item in
+                                libraryPage(filtered, limit: $limit) { item in
                                     NavigationLink(value: item) { MediaPoster(item: item, client: model.client) }
                                         .buttonStyle(.plain)
                                 }
                             }
-                                if filtered.count > limit {
-                                    Button("Show more") { limit += 100 }.frame(minHeight: 44)
-                                }
                                 if filtered.isEmpty && model.mediaLoaded && model.mediaError == nil {
                                     ContentUnavailableView("No matching media", systemImage: "magnifyingglass",
                                         description: Text("Try another library."))
@@ -346,7 +343,7 @@ struct MediaPoster: View {
     let item: MediaItem
     let client: HomesteadClient?
     static func movieCaption(title: String, year: String) -> (title: String, year: String) {
-        guard let suffix = title.range(of: #"\s+\([0-9]{4}\)\s*$"#, options: .regularExpression),
+        guard let suffix = title.range(of: #"\s+(?:\([0-9]{4}\)|\[[0-9]{4}\])\s*$"#, options: .regularExpression),
               suffix.lowerBound > title.startIndex else { return (title, year) }
         let release = String(title[suffix].filter { $0.isNumber })
         guard year.isEmpty || year == release else { return (title, year) }
@@ -354,7 +351,7 @@ struct MediaPoster: View {
     }
 
     var body: some View {
-        let caption = item.category == .movies
+        let caption = (item.category == .movies || item.category == .tv)
             ? Self.movieCaption(title: item.title, year: item.year)
             : (title: item.title, year: item.year)
         PosterTile(title: caption.title, subtitle: caption.year.isEmpty ? item.category.title : caption.year,
@@ -454,8 +451,9 @@ struct MediaDetails: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay { RoundedRectangle(cornerRadius: 16).stroke(appearance.color.opacity(0.3), lineWidth: 1) }
                 VStack(alignment: .leading, spacing: 8) {
-                Text(item.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                if style.metadata { Text([item.category.title, item.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                let caption = feature ? MediaPoster.movieCaption(title: item.title, year: item.year) : (title: item.title, year: item.year)
+                Text(caption.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                if style.metadata { Text([item.category.title, caption.year].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.subheadline).foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
                 }

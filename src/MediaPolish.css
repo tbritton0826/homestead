@@ -28,9 +28,11 @@
 .dashboard-home .home-overview-row .mini-poster-row > * { flex: 0 0 102px; }
 .dashboard-home .home-overview-row .dashboard-stat-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .homestead-audio-expanded-actions { grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); }
-.homestead-audio-expanded:has(.homestead-read-along-panel) { width: min(700px, calc(100vw - 24px)); }
-.homestead-audio-expanded:has(.homestead-read-along-panel) .homestead-audio-expanded-art { width: 95px; height: 95px; margin: 8px auto; }
-.homestead-read-along-panel { position: relative; z-index: 1; margin-top: 16px; min-width: 0; }
+.homestead-audio-expanded:has(.homestead-read-along-panel) { width: min(700px, calc(100vw - 24px)); gap: 8px; padding: clamp(10px, 2vw, 18px); }
+.homestead-audio-expanded:has(.homestead-read-along-panel) .homestead-audio-expanded-actions { margin-top: 0; gap: 6px; }
+.homestead-audio-expanded:has(.homestead-read-along-panel) .homestead-audio-expanded-info h2 { margin-bottom: 3px; font-size: clamp(1.15rem, 3vw, 1.55rem); }
+.homestead-audio-expanded:has(.homestead-read-along-panel) .homestead-audio-expanded-art { width: 78px; height: 78px; margin: 2px auto; }
+.homestead-read-along-panel { position: relative; z-index: 1; margin-top: 6px; min-width: 0; }
 .book-reader-inline { color: #1b2027; background: #fffdf6; border-radius: 12px; padding: 8px; overflow: hidden; }
 .book-reader-inline .book-reader-toolbar { position: static; display: flex; flex-wrap: wrap; gap: 6px; color: #1b2027; background: #e9e5d8; padding: 8px; }
 .book-reader-inline .book-reader-toolbar strong { display: none; }

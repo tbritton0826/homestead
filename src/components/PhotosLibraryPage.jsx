@@ -6,13 +6,11 @@ import { photoUrl } from "./PhotoLibraryPicker.jsx";
 import { MediaFolderTabs, useMediaFolders } from "./MediaFolderTabs.jsx";
 
 export default function PhotosLibraryPage({ mediaIndex, libraryKey = "photos", appearance = {}, albumId = "", onAlbumChange, openImageViewer, setNavBackAction, externalNavigation = false, externalCount = false, setContextHeaderStats }) {
-  const [visible, setVisible] = useState(120);
   const [fallbackPhoto, setFallbackPhoto] = useState(null);
   const albums = useMemo(() => Object.values(mediaIndex?.libraries?.[libraryKey] || {}).sort((a, b) => String(a.name || a.title).localeCompare(String(b.name || b.title))), [mediaIndex, libraryKey]);
   const album = albums.find((item) => String(item.id) === albumId);
   const photos = useMemo(() => (album?.files || []).filter((file) => file.type === "image"), [album]);
   const folders = useMediaFolders(photos, album?.path || album?.sourcePath || "");
-  useEffect(() => { setVisible(120); }, [albumId]);
   useEffect(() => {
     setNavBackAction?.(album ? () => () => onAlbumChange?.("") : null);
     return () => setNavBackAction?.(null);
@@ -42,11 +40,11 @@ export default function PhotosLibraryPage({ mediaIndex, libraryKey = "photos", a
       {!albums.length && <p>No photo albums found. Add a folder mapping for this library and scan it.</p>}
     </> : <>
       <MediaFolderTabs folders={folders} />
-      <div className="photos-detail-grid">{folders.files.slice(0, visible).map((photo, index) => <button className="photos-detail-photo" key={`${photo.path || photo.sourcePath}-${index}`} onClick={() => openImageViewer ? openImageViewer(folders.files, index) : setFallbackPhoto(photo)}>
+      <ProgressiveLibraryGrid className="photos-detail-grid" libraryId={"photos-"+albumId} items={folders.files} getLetter={() => ""} renderItem={(photo, index) => <button className="photos-detail-photo" key={`${photo.path || photo.sourcePath}-${index}`} onClick={() => openImageViewer ? openImageViewer(folders.files, index) : setFallbackPhoto(photo)}>
         <LibraryPoster src={photoUrl(photo)} width={480} alt={photo.name || "Photo"} /><span>{photo.name}</span>
-      </button>)}</div>
+      </button>} />
       {!folders.files.length && <p>No photos in this folder.</p>}
-      {folders.files.length > visible && <button className="secondary-button" onClick={() => setVisible(visible + 120)}>Show More Photos ({folders.files.length - visible} remaining)</button>}
+
     </>}
     {fallbackPhoto && <div className="image-viewer-overlay" onClick={() => setFallbackPhoto(null)}><button onClick={() => setFallbackPhoto(null)}>Close</button><img src={photoUrl(fallbackPhoto)} alt={fallbackPhoto.name} /></div>}
   </div>;

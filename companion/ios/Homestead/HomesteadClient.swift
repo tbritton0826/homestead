@@ -373,27 +373,77 @@ final class HomesteadClient {
             }
             let validator = cachedIndex == nil ? nil : indexValidator
             request.setValue(validator, forHTTPHeaderField: "If-None-Match")
-            let (data, response) = try await Self.readDownload(session: indexSession, request: request, limit: 256 * 1024 * 1024)
-            guard token == indexGeneration, !isClosed else { throw CancellationError() }
-            let http = response as? HTTPURLResponse
-            let tag = http?.value(forHTTPHeaderField: "ETag")
-            if http?.statusCode == 304, let validator, tag == validator, let cachedIndex {
+            request.setValue("manifest", forHTTPHeaderField: "X-Homestead-Page")
+            refresh: for attempt in 0...1 {
+                let (data, response) = try await Self.readDownload(session: indexSession, request: request, limit: 256 * 1024 * 1024)
+                guard token == indexGeneration, !isClosed else { throw CancellationError() }
+                let http = response as? HTTPURLResponse
+                let tag = http?.value(forHTTPHeaderField: "ETag")
+                if http?.statusCode == 304, let validator, tag == validator, let cachedIndex {
+                    recordServerResponse()
+                    indexTransfer = "Unchanged · no index download"
+                    return cachedIndex
+                }
+                try validate(response, data: data)
                 recordServerResponse()
-                indexTransfer = "Unchanged · no index download"
-                return cachedIndex
+                let mobile = http?.value(forHTTPHeaderField: "X-Homestead-Index") == "2"
+                let decoded = try await Task.detached(priority: .userInitiated) {
+                    let response = try JSONDecoder().decode(IndexValue.self, from: data)
+                    return mobile ? try response.mergingLibraries(from: previous) : response
+                }.value
+                guard token == indexGeneration, !isClosed else { throw CancellationError() }
+                var transferred = data.count
+                var result = decoded
+                if decoded["indexPages"]?.text == "1" {
+                    guard case .object(let descriptors)? = decoded["descriptors"] else { throw CocoaError(.fileReadCorruptFile) }
+                    var libraries: [String: IndexValue] = [:]
+                    var versions: [String: IndexValue] = [:]
+                    for (name, descriptor) in descriptors {
+                        guard let version = descriptor["version"]?.text,
+                              case .array(let ids)? = descriptor["ids"] else { throw CocoaError(.fileReadCorruptFile) }
+                        versions[name] = .string(version)
+                        if previous?["versions"]?[name]?.text == version, let library = previous?["libraries"]?[name] {
+                            libraries[name] = library
+                            continue
+                        }
+                        let array = descriptor["array"]?.flag == true
+                        var rows: [String: IndexValue] = [:]
+                        var elements: [IndexValue] = []
+                        for id in ids {
+                            try Task.checkCancellation()
+                            guard token == indexGeneration, !isClosed else { throw CancellationError() }
+                            guard let key = id.text, key.utf8.count == 43 else { throw CocoaError(.fileReadCorruptFile) }
+                            var part = request
+                            part.setValue(nil, forHTTPHeaderField: "If-None-Match")
+                            part.setValue(nil, forHTTPHeaderField: "X-Homestead-Libraries")
+                            part.setValue(key, forHTTPHeaderField: "X-Homestead-Page")
+                            let (bytes, reply) = try await Self.readDownload(session: indexSession, request: part, limit: 256 * 1024 * 1024 - transferred)
+                            if (reply as? HTTPURLResponse)?.statusCode == 409 && attempt == 0 { continue refresh }
+                            try validate(reply, data: bytes)
+                            transferred += bytes.count
+                            let records = try await Task.detached(priority: .userInitiated) {
+                                try JSONDecoder().decode([String: IndexValue].self, from: bytes)
+                            }.value
+                            if array {
+                                for _ in 0..<records.count {
+                                    guard let record = records[String(elements.count)] else { throw CocoaError(.fileReadCorruptFile) }
+                                    elements.append(record)
+                                }
+                            } else {
+                                try rows.merge(records) { _, _ in throw CocoaError(.fileReadCorruptFile) }
+                            }
+                        }
+                        libraries[name] = array ? .array(elements) : .object(rows)
+                    }
+                    result = .object(["libraries": .object(libraries), "versions": .object(versions)])
+                }
+                guard token == indexGeneration, !isClosed else { throw CancellationError() }
+                clearContinueCatalog()
+                indexValidator = tag?.hasPrefix("W/\"hs1-") == true ? tag : nil
+                indexTransfer = "Updated · " + ByteCountFormatter.string(fromByteCount: Int64(transferred), countStyle: .file)
+                return result
             }
-            try validate(response, data: data)
-            recordServerResponse()
-            let mobile = http?.value(forHTTPHeaderField: "X-Homestead-Index") == "2"
-            let decoded = try await Task.detached(priority: .userInitiated) {
-                let response = try JSONDecoder().decode(IndexValue.self, from: data)
-                return mobile ? try response.mergingLibraries(from: previous) : response
-            }.value
-            guard token == indexGeneration, !isClosed else { throw CancellationError() }
-            clearContinueCatalog()
-            indexValidator = tag?.hasPrefix("W/\"hs1-") == true ? tag : nil
-            indexTransfer = "Updated · " + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
-            return decoded
+            throw CocoaError(.fileReadCorruptFile)
         }
         indexLoad = load
         defer { if token == indexGeneration { indexLoad = nil } }

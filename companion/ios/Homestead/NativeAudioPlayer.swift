@@ -13,7 +13,7 @@ struct NativeAudioPlayer: View {
     @State private var dragging = false
     @State private var draftPosition = 0.0
     var body: some View {
-        VStack(spacing: compact ? 8 : 22) {
+        VStack(spacing: compact ? 4 : 22) {
             if !compact {
                 NativeArtwork(path: artwork, client: client, symbol: "headphones")
                     .aspectRatio(1, contentMode: .fit).frame(maxWidth: 260, maxHeight: 260)
@@ -41,7 +41,7 @@ struct NativeAudioPlayer: View {
                     AudioRoutePicker().frame(width: 44, height: 44).accessibilityLabel("Choose audio output")
                 }
             }
-        }.padding(compact ? 12 : 20).frame(maxWidth: 680).homesteadPanel(radius: 22).frame(maxWidth: .infinity)
+        }.padding(compact ? 8 : 20).frame(maxWidth: 680).homesteadPanel(radius: 22).frame(maxWidth: .infinity)
             .disabled(!session.started || session.seeking)
     }
     private var speedMenu: some View {

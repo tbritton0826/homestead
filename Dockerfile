@@ -1,6 +1,6 @@
 FROM node:20-bookworm-slim
 
-ARG HOMESTEAD_VERSION=0.6.8.76
+ARG HOMESTEAD_VERSION=0.6.8.77
 
 LABEL org.opencontainers.image.source="https://github.com/tbritton0826/homestead"
 LABEL org.opencontainers.image.title="Homestead"

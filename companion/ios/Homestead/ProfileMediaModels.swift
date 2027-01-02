@@ -82,7 +82,10 @@ struct ProfileMediaFile: Identifiable, Hashable, Sendable {
             let ext = (rawName as NSString).pathExtension.lowercased()
             let video = ["mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "ts", "m2ts"].contains(ext)
             guard video || (includeBooks && ["epub", "pdf"].contains(ext)) || ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "aiff"].contains(ext), seen.insert(path).inserted else { return nil }
-            let name = NativeSearchMapping.text(entry, keys: ["title", "name"])
+            let fallback = NativeSearchMapping.text(entry, keys: ["title", "name"])
+            let audio = ["mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "aiff"].contains(ext)
+            let tagged = entry["metadataMatch"]?["title"]?.text ?? entry["metadata"]?["title"]?.text ?? entry["tags"]?["title"]?.text
+            let name = audio ? (tagged ?? fallback) : fallback
             return Self(path: path, title: name.isEmpty ? (rawName as NSString).lastPathComponent : name, video: video)
         }
     }

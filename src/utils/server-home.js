@@ -52,10 +52,12 @@ export function homeProgress(catalog, progress = {}, watchOrders = [], knownColl
   for (const saved of candidates.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))) {
     if (!homeLibrary[saved.type] || saved.completed === true || saved.finished === true) continue;
     const reading = saved.type === 'book';
+    // Shelf eligibility only. Preserve resume positions and reading locations.
+    if (!reading && saved.type !== 'watch-order' && !(Number(saved.currentTime) >= 5)) continue;
     const percent = reading ? Number(saved.percentage) * 100 : Number(saved.duration) > 0 ? Number(saved.currentTime) / Number(saved.duration) * 100 : 0;
     if (saved.type === 'watch-order') {
       const collectionId = text(saved.collectionId);
-      if (!catalog.some((entry) => ["movie", "tv"].includes(entry.type)) || !collections.has(collectionId) || !(Number(saved.queueIndex) > 0 || Number(saved.currentTime) > 0) || (Number(saved.episodeCount) > 0 && Number(saved.queueIndex) >= Number(saved.episodeCount))) continue;
+      if (!catalog.some((entry) => ["movie", "tv"].includes(entry.type)) || !collections.has(collectionId) || !(Number(saved.queueIndex) > 0 || Number(saved.currentTime) >= 5) || (Number(saved.episodeCount) > 0 && Number(saved.queueIndex) >= Number(saved.episodeCount))) continue;
       const key = `watch-order:${collectionId}`;
       if (!result.has(key)) result.set(key, { ...saved, libraryLabel: 'Watch order', targetId: collectionId, feedKey: key, progress: Number(saved.episodeCount) > 0 ? Number(saved.queueIndex || 0) / Number(saved.episodeCount) * 100 : 0 });
       continue;

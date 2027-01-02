@@ -37,16 +37,20 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
             res.set('Cache-Control','private, no-store');
             res.vary('Accept-Encoding');
             res.vary('X-Homestead-Index');
-            res.vary('X-Homestead-Libraries');
-            if (data.mobile) res.set('X-Homestead-Index','2');
-            res.type('application/json');
-            if (data.revalidated) res.set('Server-Timing','index;desc="Revalidated"');
-            if (data.tag) res.set('ETag',data.tag);
-            if (data.unchanged) res.status(304).end();
+            res.vary('X-Homestead-Page');
+            if (data.expired) res.sendStatus(409);
             else {
-              if (data.gzip) res.set('Content-Encoding','gzip');
-              res.set('Content-Length',String(data.bytes.byteLength));
-              res.end(data.bytes);
+              res.vary('X-Homestead-Libraries');
+              if (data.mobile) res.set('X-Homestead-Index','2');
+              res.type('application/json');
+              if (data.revalidated) res.set('Server-Timing','index;desc="Revalidated"');
+              if (data.tag) res.set('ETag',data.tag);
+              if (data.unchanged) res.status(304).end();
+              else {
+                if (data.gzip) res.set('Content-Encoding','gzip');
+                res.set('Content-Length',String(data.bytes.byteLength));
+                res.end(data.bytes);
+              }
             }
           }
           finish();
@@ -59,6 +63,7 @@ function createIndexHandler({dataDir, readSetupConfig, policy}) {
       current.on('message',receive).once('error',fail).once('exit',exited);
       try {
         current.postMessage({setup:{folderMappings:setup.folderMappings,mediaRoot:setup.mediaRoot},
+          page:req.headers['x-homestead-page'] || '',
           mobile:req.headers['x-homestead-index']==='2',
           known:req.headers['x-homestead-libraries'] || '',
           conditional:['1','2'].includes(req.headers['x-homestead-index']), validator:req.headers['if-none-match'],

@@ -20,14 +20,14 @@ struct NativeMediaLibraryTabs: View {
     @State private var canEdit = false
     @State private var loading = false
     @State private var error: String?
-    @State private var query = ""
+    @State private var loadedCategory: MediaCategory?
     @State private var limit = 100
     @State private var viewing: ProfileMediaFile?
     @State private var playback: [ProfileMediaFile] = []
     @State private var editor: LibraryCollectionTarget?
     private var available: [LibraryPlayable] { snapshot.files.filter { category == .music ? $0.file.audio : $0.file.video } }
     private var visibleFiles: [LibraryPlayable] {
-        snapshot.files.filter { (tab == .musicVideos ? $0.file.video : $0.file.audio) && (query.isEmpty || ($0.file.title + " " + $0.subtitle).localizedCaseInsensitiveContains(query)) }
+        snapshot.files.filter { tab == .musicVideos ? $0.file.video : $0.file.audio }
     }
     private var groups: [LibraryBrowseGroup] {
         var result: [LibraryBrowseGroup]
@@ -39,7 +39,7 @@ struct NativeMediaLibraryTabs: View {
         default: result = []
         }
         result += LibraryBrowseCatalog.custom(custom, category: category, tab: tab, files: available)
-        return result.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return result.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -50,7 +50,6 @@ struct NativeMediaLibraryTabs: View {
                     }
                 }
             }
-            TextField("Search " + tab.title.lowercased(), text: $query).textFieldStyle(.roundedBorder)
 
             if let error { Text(error).foregroundStyle(.orange) }
             HStack {
@@ -60,8 +59,14 @@ struct NativeMediaLibraryTabs: View {
             }
             if tab == .songs || tab == .musicVideos { tracks }
             else { groupGrid }
-        }.task(id: category) { tab = category == .music ? .songs : .creators; query = ""; await load(force: false) }
-            .onChange(of: query) { _, _ in limit = 100 }
+        }.task(id: category) {
+            if loadedCategory != category {
+                loadedCategory = category
+                tab = category == .music ? .songs : .creators
+                limit = 100
+            }
+            await load(force: false)
+        }
             .onReceive(NotificationCenter.default.publisher(for: .homesteadCollectionsChanged)) { notice in
                 if let sender = notice.object as? HomesteadClient, sender === client { Task { await load(force: false) } }
             }
@@ -72,21 +77,22 @@ struct NativeMediaLibraryTabs: View {
         .homesteadLoading(loading && snapshot.files.isEmpty, message: "Loading library…")
     }
     private var tracks: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let visibleFiles = self.visibleFiles
+        return LazyVStack(alignment: .leading, spacing: 10) {
             Text("\(visibleFiles.count) " + tab.title.lowercased()).font(.caption).foregroundStyle(.secondary)
             if tab == .songs && !visibleFiles.isEmpty {
                 Button { playback = visibleFiles.map(\.file).shuffled(); viewing = playback.first } label: { Label("Shuffle All", systemImage: "shuffle") }
             }
-            ForEach(Array(visibleFiles.prefix(limit))) { item in
+            libraryPage(visibleFiles, limit: $limit) { item in
                 Button { playback = visibleFiles.map(\.file); viewing = item.file } label: { NativeLibraryTrackRow(item: item, client: client) }.buttonStyle(.plain)
             }
-            if visibleFiles.count > limit { Button("Show more") { limit += 100 } }
             if visibleFiles.isEmpty && !loading { Text("No " + tab.title.lowercased() + " available in this library.").foregroundStyle(.secondary) }
         }
     }
     private var groupGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 18) {
-            ForEach(groups) { group in
+        let groups = self.groups
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 12)], spacing: 18) {
+            libraryPage(groups, limit: $limit) { group in
                 NavigationLink {
                     NativeLibraryGroupDetail(group: group, client: client, canEdit: canEdit, allFiles: available, category: category, tab: tab)
                 } label: { PosterTile(title: group.title, subtitle: "\(group.files.count) items", path: group.poster, symbol: category.symbol, client: client) }.buttonStyle(.plain)
